@@ -19,7 +19,7 @@
       "label": "Rate Limiting",
       "description": "Mitigates: Denial of Service, Connection Flooding, authentication brute force (partial)",
       "mitigatesThreatIds": ["dos-attack", "connection-dos", "broken-authentication"],
-      "technologyIds": ["aws-api-gateway", "gcp-apigee", "azure-api-management", "gcp-cloud-endpoints", "self-kong", "aws-waf", "azure-waf"]
+      "technologyIds": ["aws-api-gateway", "gcp-apigee", "azure-api-management", "gcp-cloud-endpoints", "self-kong", "aws-waf", "azure-waf", "gcp-cloud-armor"]
     },
     {
       "id": "network-firewall",

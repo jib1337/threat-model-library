@@ -29,7 +29,7 @@
         "sensitive-data-exposure": "Agent memory persisting sensitive conversation data across sessions, managed MCP server responses caching confidential enterprise data, agent orchestration logs in Cloud Logging capturing PII from tool interactions",
         "misconfiguration": "Agent identity policies left at defaults allowing unrestricted tool access, managed MCP servers deployed with excessive data source connectivity, agent memory retention configured without expiration policies",
         "excessive-permissions": "Agent service accounts with broad roles (roles/aiplatform.admin) instead of scoped agent-specific roles, managed MCP server connections configured with project-level access to all data sources",
-        "unauthorized-access": "Over-broad roles/aiplatform.user grants letting any project principal query deployed agents, Agent Platform APIs reachable without a VPC Service Controls perimeter, cross-project agent invocation via misconfigured IAM policies, unauthorized registration of custom tools",
+        "unauthorized-access": "Project Viewers querying agents (aiplatform.reasoningEngines.query) and triggering tools under the agent's identity, cross-project invocation via misconfigured IAM, unauthorized tool registration",
         "data-exfiltration": "Agent tool connectors orchestrating multi-step data extraction across Cloud Storage, BigQuery, and other GCP data sources in a single session, agent orchestration logs aggregating sensitive data from multiple enterprise systems",
         "third-party-integration-risk": "Managed MCP server connections to third-party services introducing trust dependencies on external tool providers, agent workflows routing enterprise data through external endpoints without visibility into third-party security posture",
         "credential-theft": "Agent runtime service account tokens exposed via GCP metadata server (http://metadata.google.internal), managed MCP server credentials stored in agent configurations, API keys for connected services accessible through agent environment variables",
@@ -37,9 +37,9 @@
       },
       "threatMitigations": {
         "prompt-injection": [
-          "Enable Vertex AI Safety Settings on all model configurations within Agent Platform deployments",
+          "Attach Model Armor to Agent Gateway to screen user prompts and tool responses for prompt injection and jailbreaks",
           "Implement input validation and content filtering on agent endpoints before context assembly",
-          "Use Agent Platform guardrails to define behavioral boundaries and restrict agent responses to approved topics",
+          "Define semantic governance policies that deny agent tool calls which deviate from user intent or business rules",
           "Isolate user-provided input from system instructions in agent prompt templates"
         ],
         "insecure-output-handling": [
@@ -52,7 +52,6 @@
           "Configure per-tool IAM permissions on managed MCP servers with least-privilege service account bindings",
           "Enable human-in-the-loop approval for agent tool calls that modify GCP resources or access sensitive data",
           "Use Agent Platform observability to monitor tool invocation patterns and alert on anomalous sequences",
-          "Implement VPC Service Controls perimeters around managed MCP server data sources",
           "Use OAuth user-delegated credentials for tools that act on user data instead of a shared agent service account"
         ],
         "sensitive-data-exposure": [
@@ -72,7 +71,7 @@
           "Audit agent service account permissions using IAM Recommender and remove unused access"
         ],
         "unauthorized-access": [
-          "Grant roles/aiplatform.user only to the service accounts that must query deployed agents, and front user access with an authenticated backend",
+          "Use an IAM deny policy on reasoningEngines.query and reasoningEngineRuntimeRevisions.query for users who must not query agents; front users with an authenticated backend",
           "Configure VPC Service Controls to restrict Agent Platform API access to authorized projects and networks",
           "Enable Cloud Audit Logs for all Agent Platform API calls and alert on access from unexpected principals"
         ],
@@ -84,7 +83,7 @@
         ],
         "third-party-integration-risk": [
           "Audit all managed MCP server connections and require security review before connecting agents to third-party tool providers",
-          "Use VPC Service Controls to restrict which external endpoints Agent Platform agents can communicate with",
+          "Route agent egress through Agent Gateway and allow only approved MCP servers and endpoints with IAM policies",
           "Monitor managed MCP server traffic patterns in Cloud Logging for unexpected data flows to third-party endpoints",
           "Implement agent-level isolation using separate service accounts so a compromised third-party connection cannot affect other agent deployments"
         ],
@@ -95,7 +94,7 @@
         ],
         "dos-attack": [
           "Cap agent iterations, tool calls and tokens per session in the agent framework and end sessions that exceed them",
-          "Lower Vertex AI generative AI quotas with consumer quota overrides and set Cloud Billing budgets with alerts on the project",
+          "Lower the Agent Runtime query quota for the project and set Cloud Billing budgets with alerts",
           "Alert in Cloud Monitoring on spikes in agent invocations and model token usage per service account"
         ]
       }
@@ -122,7 +121,7 @@
         "credential-theft": "Metadata server credential theft via http://metadata.google.internal, service account key exposure, access token theft",
         "lateral-movement": "VPC-based pivoting, IAP tunnel abuse, OS Login exploitation, service account impersonation",
         "unpatched-vulnerabilities": "OS-level CVEs, outdated public images, unpatched guest agents and packages",
-        "ssrf-attack": "SSRF to the metadata server (http://metadata.google.internal/computeMetadata/v1/) needs the Metadata-Flavor: Google header and fails if X-Forwarded-For is present, so plain URL SSRF is usually blocked; header injection, gopher:// or full request control still yield service account tokens. Internal VPC service enumeration via SSRF",
+        "ssrf-attack": "SSRF to the metadata server using header injection, gopher:// or full request control",
         "privilege-escalation": "Injection of SSH keys or startup scripts via compute.instances.setMetadata or project-wide metadata, iam.serviceAccounts.actAs to attach a higher-privileged service account, default Compute Engine service account holding Editor"
       },
       "threatMitigations": {
@@ -133,7 +132,7 @@
           "Apply Organization Policy constraints to disable external IP on VMs (constraints/compute.vmExternalIpAccess)"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics in Security Command Center to detect misconfigured VMs",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to detect misconfigured VMs",
           "Enforce Organization Policy constraints for Shielded VM, serial port access, and OS Login",
           "Deploy VM instances via Terraform or Infrastructure Manager with security baselines",
           "Use GCP Recommender to identify idle VMs and overly permissive firewall rules"
@@ -172,7 +171,7 @@
         ],
         "lateral-movement": [
           "Implement micro-segmentation using VPC firewall rules with service account-based targeting",
-          "Enable VPC Flow Logs and use Security Command Center to detect internal port scanning",
+          "Enable VPC Flow Logs and Firewall Rules Logging, and alert in your SIEM on one internal source reaching many hosts or ports",
           "Use Private Google Access and restrict VMs to internal-only communication where possible",
           "Deploy network-level IDS using Packet Mirroring with a third-party NIDS appliance"
         ],
@@ -192,7 +191,7 @@
     },
     {
       "id": "gcp-cloud-functions",
-      "name": "Cloud Functions",
+      "name": "Cloud Run functions",
       "provider": "gcp",
       "category": "serverless",
       "description": "Event-driven serverless compute",
@@ -202,7 +201,8 @@
         "excessive-permissions",
         "sensitive-data-exposure",
         "dos-attack",
-        "supply-chain-attack"
+        "supply-chain-attack",
+        "unauthorized-access"
       ],
       "threatContext": {
         "injection-attack": "Event data injection via Pub/Sub messages, Cloud Storage triggers, or HTTP requests; command injection through unsanitized event parameters in shell commands",
@@ -210,7 +210,8 @@
         "excessive-permissions": "Default service account with Editor role, overly permissive custom service accounts, cross-project IAM bindings, unused API scopes",
         "sensitive-data-exposure": "Secrets in environment variables or runtime configuration, sensitive data in Cloud Logging, /tmp persistence between warm starts leaking data across invocations",
         "dos-attack": "Max instances exhaustion, recursive Pub/Sub->Function loops, cold start amplification, memory exhaustion through large event payloads",
-        "supply-chain-attack": "Malicious dependencies resolved by Cloud Build from package.json or requirements.txt at deploy time, an over-privileged default build service account abused during the build, tampered function images in Artifact Registry"
+        "supply-chain-attack": "Malicious dependencies resolved by Cloud Build from package.json or requirements.txt at deploy time, an over-privileged default build service account abused during the build, tampered function images in Artifact Registry",
+        "unauthorized-access": "Principals with cloudfunctions.functions.update or run.services.update redeploying code as the function's service account, allUsers invoker grants, default URLs bypassing the load balancer"
       },
       "threatMitigations": {
         "injection-attack": [
@@ -247,6 +248,12 @@
           "Specify a dedicated least-privilege build service account (--build-service-account) instead of the default Cloud Build or Compute Engine account",
           "Pin dependencies with lock files and hashes",
           "Enable Artifact Analysis scanning on the repository that stores function images and alert on critical findings"
+        ],
+        "unauthorized-access": [
+          "Grant function deploy and update roles, and iam.serviceAccounts.actAs on runtime service accounts, only to CI/CD identities",
+          "Require IAM authentication on functions and grant the invoker role only to named callers",
+          "Set ingress to internal-and-cloud-load-balancing or internal",
+          "Alert on function update and SetIamPolicy events in Admin Activity audit logs"
         ]
       }
     },
@@ -262,15 +269,19 @@
         "unauthorized-access",
         "dos-attack",
         "supply-chain-attack",
-        "excessive-permissions"
+        "excessive-permissions",
+        "injection-attack",
+        "sensitive-data-exposure"
       ],
       "threatContext": {
-        "container-escape": "Escape lands in Google's per-instance sandbox (gVisor on first generation, a microVM on second generation), not a shared host; realistic reach is the instance's other containers (sidecars share localhost and in-memory volumes) and its service account token",
+        "container-escape": "Escape into Google's per-instance sandbox (gVisor or a microVM) rather than a shared host, reaching the instance's sidecar containers, in-memory volumes and service account token",
         "misconfiguration": "Unauthenticated service endpoints (allUsers invoker), overly permissive ingress settings, missing VPC connector for internal resources, excessive CPU/memory limits enabling cryptomining",
-        "unauthorized-access": "Public service URLs (allUsers invoker or the invoker IAM check disabled), ingress left at all, service-to-service calls without ID token verification, principals with run.services.update redeploying code that runs as the service account, metadata server token theft via code execution or header-controllable SSRF",
+        "unauthorized-access": "Public service URLs (allUsers invoker or no invoker IAM check), ingress left at all, redeployment with run.services.update and actAs, metadata token theft via code execution or header-controlled SSRF",
         "dos-attack": "Max instances exhaustion, request timeout exploitation, concurrent request limit abuse, cold start amplification through traffic bursts",
         "supply-chain-attack": "Compromised base images or dependencies, images deployed by mutable tag, source deploys built by an over-privileged build service account, sidecar images pulled from public registries",
-        "excessive-permissions": "Services left on the default Compute Engine service account, which holds Editor in projects created before the iam.automaticIamGrantsForDefaultServiceAccounts constraint was enforced, so any code execution gets project-wide write access"
+        "excessive-permissions": "Services left on the default Compute Engine service account, which holds Editor in projects created before the iam.automaticIamGrantsForDefaultServiceAccounts constraint was enforced, so any code execution gets project-wide write access",
+        "injection-attack": "Command injection, server-side template injection or unsafe deserialization through HTTP requests, Pub/Sub push or Eventarc payloads, exposing mounted secrets and the service account token",
+        "sensitive-data-exposure": "Secrets in plaintext environment variables readable with run.services.get and kept in old revisions, tokens or personal data written to stdout and stored in Cloud Logging"
       },
       "threatMitigations": {
         "container-escape": [
@@ -287,7 +298,7 @@
         "unauthorized-access": [
           "Require IAM authentication on all Cloud Run services by removing unauthenticated invoker bindings",
           "Use Cloud Run service-to-service authentication with ID tokens for internal calls",
-          "Place internet-facing services behind Cloud Load Balancing with Cloud Armor policies",
+          "Put internet-facing services behind Cloud Load Balancing with Cloud Armor, and set ingress to internal-and-cloud-load-balancing",
           "Use Binary Authorization to ensure only trusted container images are deployed"
         ],
         "dos-attack": [
@@ -306,6 +317,17 @@
           "Deploy every service and job with a dedicated user-managed service account granted only the roles it needs",
           "Enforce the iam.automaticIamGrantsForDefaultServiceAccounts constraint and remove Editor from existing default compute service accounts",
           "Use IAM Recommender to remove unused permissions from Cloud Run service accounts"
+        ],
+        "injection-attack": [
+          "Validate request, Pub/Sub and Eventarc payloads against a schema before processing",
+          "Avoid shell calls, eval and unsafe deserialization in service code; use native libraries with argument arrays",
+          "Run each service as a dedicated least-privilege service account",
+          "Route egress through a VPC network with deny-by-default firewall rules"
+        ],
+        "sensitive-data-exposure": [
+          "Reference secrets from Secret Manager in the service configuration instead of plaintext environment variables",
+          "Rotate any secret that was ever set as an environment variable and delete the revisions that hold it",
+          "Redact sensitive fields before writing to stdout or stderr, and restrict log access with log views"
         ]
       }
     },
@@ -314,7 +336,7 @@
       "name": "Vertex AI",
       "provider": "gcp",
       "category": "ai-ml",
-      "description": "Unified ML platform for training and deploying models",
+      "description": "ML platform for training, tuning and deploying models (Vertex AI, now part of Gemini platform)",
       "threatIds": [
         "prompt-injection",
         "insecure-output-handling",
@@ -326,10 +348,12 @@
         "excessive-permissions",
         "sensitive-data-exposure",
         "dos-attack",
-        "search-index-poisoning"
+        "search-index-poisoning",
+        "supply-chain-attack",
+        "privilege-escalation"
       ],
       "threatContext": {
-        "prompt-injection": "Prompt injection against Vertex AI generative AI endpoints, PaLM/Gemini model jailbreaking via Vertex AI API, grounding configuration manipulation",
+        "prompt-injection": "Direct and indirect prompt injection against Gemini and partner models, malicious instructions in RAG Engine corpora, grounding sources or tool results, grounding configuration manipulation",
         "misconfiguration": "Workbench instances with public IP and permissive firewall rules, Pipeline service accounts with excessive permissions, Model Registry public access, Feature Store without VPC Service Controls",
         "unauthorized-access": "Workbench instance service account abuse via metadata server, prediction access through over-broad roles/aiplatform.user grants, notebook runtime credential theft, pipeline step service account impersonation",
         "data-exfiltration": "Training dataset extraction from Cloud Storage, model artifact theft via Artifact Registry, Feature Store bulk export, batch prediction output to attacker-controlled buckets",
@@ -337,12 +361,14 @@
         "ai-model-extraction": "Systematic prediction endpoint querying to reconstruct model behavior, Model Registry artifact download, batch prediction output analysis for model replication",
         "excessive-permissions": "Pipeline service accounts with broad Cloud Storage and BigQuery access, Workbench instance service accounts with project-wide roles, custom training job roles with unnecessary permissions",
         "sensitive-data-exposure": "Training datasets containing PII in Cloud Storage, model artifacts with embedded sensitive data, prediction logs containing user inputs, Feature Store values with sensitive attributes",
-        "dos-attack": "Prediction floods or long-context Gemini requests on Vertex AI saturating endpoint replicas, autoscaling to maxReplicaCount and running up cost, per-project generative AI quota exhaustion blocking legitimate traffic",
-        "search-index-poisoning": "Malicious documents imported into RAG Engine corpora or Vector Search indexes, embedding datapoints upserted via the streaming update API with crafted vectors that rank highly for target queries"
+        "dos-attack": "Prediction floods or long-context requests saturating endpoint replicas, autoscaling to maxReplicaCount and running up cost, Standard PayGo throughput exhaustion returning 429 errors",
+        "search-index-poisoning": "Malicious documents imported into RAG Engine corpora or Vector Search indexes, embedding datapoints upserted via the streaming update API with crafted vectors that rank highly for target queries",
+        "supply-chain-attack": "Backdoored open models from Model Garden or Hugging Face, pickle-based artifacts (model.joblib) that run code when loaded, malicious Python packages or base images in custom containers",
+        "privilege-escalation": "Custom jobs (aiplatform.customJobs.create) used to steal the Custom Code Service Agent token from the metadata server, or to run as a more privileged service account via actAs"
       },
       "threatMitigations": {
         "prompt-injection": [
-          "Enable Vertex AI Safety Settings to configure content filtering thresholds per harm category",
+          "Validate model-requested function calls server-side and require user confirmation before executing state-changing actions",
           "Screen prompts and responses with Model Armor to detect prompt injection and jailbreak attempts",
           "Isolate user-provided input from system instructions using structured API request formats with separate content roles"
         ],
@@ -366,7 +392,7 @@
         ],
         "misconfiguration": [
           "Use Security Command Center to detect publicly accessible Workbench instances and permissive IAM bindings",
-          "Deploy Workbench instances with private IP only and configure authorized networks for Vertex AI APIs",
+          "Deploy Workbench instances with private IP only and reach Vertex AI APIs through Private Google Access or Private Service Connect",
           "Enforce Organization Policy constraints for Vertex AI (e.g., restrict regions, disable public Workbench IPs)",
           "Use VPC Service Controls perimeters around Vertex AI, Cloud Storage, and BigQuery resources"
         ],
@@ -385,18 +411,18 @@
         "excessive-permissions": [
           "Create per-pipeline service accounts with only the specific Vertex AI, Cloud Storage, and BigQuery permissions needed",
           "Use IAM Recommender to identify and remove unused permissions on Vertex AI service accounts",
-          "Avoid granting roles/aiplatform.admin broadly; use fine-grained roles like roles/aiplatform.user per resource",
+          "Avoid roles/aiplatform.admin and roles/aiplatform.user for callers that only run inference; grant a custom role with aiplatform.endpoints.predict",
           "Apply IAM Conditions to scope Workbench and pipeline access to specific projects and resource types"
         ],
         "sensitive-data-exposure": [
           "Use Cloud DLP API to scan training datasets for PII before ingesting into Vertex AI",
-          "Configure Vertex AI prediction logging to exclude request/response bodies containing sensitive user input",
+          "Leave request-response logging off on endpoints that receive sensitive input, or restrict access to its BigQuery table and set an expiration",
           "Encrypt model artifacts and Feature Store data with CMEK keys managed in Cloud KMS",
           "Restrict access to Vertex AI Experiments and TensorBoard instances that may contain sensitive training metrics"
         ],
         "dos-attack": [
           "Set maxReplicaCount on Vertex AI endpoint deployments",
-          "Lower Vertex AI and Gemini consumer quotas with quota overrides and set Cloud Billing budgets with alerts on the project",
+          "Lower Vertex AI online prediction quotas for the project and set Cloud Billing budgets with alerts on Vertex AI spend",
           "Front prediction endpoints with Apigee or an application gateway that enforces per-client rate and token limits"
         ],
         "search-index-poisoning": [
@@ -404,6 +430,17 @@
           "Validate and scan documents before import into RAG Engine corpora and record the source of every imported file",
           "Apply Vector Search restricts (namespace filtering) to limit query results to datapoints the caller is entitled to see",
           "Keep source data in versioned Cloud Storage buckets and rebuild poisoned indexes or corpora from a known-good state"
+        ],
+        "supply-chain-attack": [
+          "Scan third-party model files before import and reject pickle-based formats such as joblib from untrusted sources",
+          "Allow only approved Model Garden models with the constraints/vertexai.allowedModels organization policy",
+          "Pin custom training and prediction container images by SHA256 digest and scan them with Artifact Analysis"
+        ],
+        "privilege-escalation": [
+          "Replace roles/aiplatform.user with custom roles that omit aiplatform.customJobs.create for anyone who does not run training code",
+          "Attach dedicated least-privilege service accounts to custom jobs, pipelines and deployments instead of relying on default service agents or the Compute Engine default account",
+          "Grant iam.serviceAccounts.actAs only on the specific service accounts each user may attach to Vertex AI jobs",
+          "Alert in Cloud Audit Logs on customJobs.create calls from unexpected principals"
         ]
       }
     },
@@ -424,15 +461,15 @@
       ],
       "threatContext": {
         "prompt-injection": "Multimodal injection via images/video/audio containing embedded instructions, function calling manipulation to invoke unintended tools, grounding with Google Search poisoning via SEO",
-        "sensitive-data-exposure": "PII in model responses, conversation context leakage, grounded search results exposing internal URLs, file uploads containing sensitive content processed by model",
+        "sensitive-data-exposure": "PII in model responses, stored prompts and responses readable in AI Studio logs, conversation context leakage, sensitive file uploads, unpaid-quota prompts used to improve Google products",
         "excessive-permissions": "API keys without application/HTTP referrer restrictions, service accounts with aiplatform.googleapis.com access granted too broadly, project-wide Gemini access without fine-grained controls",
         "dos-attack": "Quota exhaustion via high-volume API requests, large multimodal input processing consuming compute resources, context window maximization attacks",
         "misconfiguration": "API keys without application restrictions exposed in client-side code, missing safety filter settings, unrestricted API key usage, service account impersonation configuration issues",
-        "unauthorized-access": "Unrestricted Google Cloud API keys embedded in web or mobile apps (often created for Maps or Firebase) silently gain Gemini access when the Generative Language API is enabled in the project, exposing /files and /cachedContents data and running up charges"
+        "unauthorized-access": "API keys leaked in web or mobile apps, repositories or CI logs, or shared with services such as Maps or Firebase, used to read /files and /cachedContents data and run up charges"
       },
       "threatMitigations": {
         "prompt-injection": [
-          "Configure Gemini API safety settings to block harmful content categories at appropriate thresholds",
+          "Screen prompts, files and retrieved content with Model Armor prompt injection and jailbreak detection before sending them to Gemini",
           "Use system instructions to establish clear behavioral boundaries that resist user-supplied prompt overrides",
           "Implement output filtering on Gemini responses to detect and redact sensitive data leakage",
           "Use structured API request formats to isolate user-provided content from system-level instructions"
@@ -445,7 +482,7 @@
         ],
         "sensitive-data-exposure": [
           "Avoid sending PII or regulated data in Gemini API prompts; sanitize inputs at the application layer",
-          "Configure Cloud Logging exclusion filters to prevent Gemini API request/response bodies from appearing in logs",
+          "Set store to false on Gemini API requests carrying sensitive data, or turn off project logging and shorten log retention in AI Studio",
           "Review and restrict grounding sources to prevent accidental exposure of internal URLs or documents",
           "Use data residency controls to ensure Gemini API processing complies with data locality requirements"
         ],
@@ -456,7 +493,7 @@
           "Audit API key usage regularly via Cloud Console and disable unused keys"
         ],
         "dos-attack": [
-          "Configure per-project and per-region quota limits for Gemini API to prevent cost spikes from abuse",
+          "Set a monthly project spend cap for the Gemini API in AI Studio and add Cloud Billing budget alerts",
           "Implement application-level rate limiting on Gemini API calls per user or session",
           "Set up Cloud Monitoring alerts on Gemini API request counts and latency to detect usage anomalies",
           "Use Cloud Armor with a load balancer in front of proxy services to filter abusive traffic before it reaches Gemini"
@@ -465,7 +502,7 @@
           "Apply HTTP referrer or IP restrictions on all Gemini API keys to prevent unauthorized usage",
           "Configure safety filter settings explicitly for each Gemini model call rather than relying on defaults",
           "Use Secret Manager to store API keys and rotate them regularly instead of hardcoding in applications",
-          "Enable Cloud Audit Logs for AI Platform API operations to track all Gemini API usage"
+          "Call Gemini through aiplatform.googleapis.com with Data Access audit logs enabled where per-request audit is required"
         ],
         "unauthorized-access": [
           "Restrict every API key in Gemini-enabled projects to the specific APIs it needs",
@@ -487,9 +524,12 @@
         "excessive-permissions",
         "sensitive-data-exposure"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
-        "workflow-manipulation": "YAML definition tampering to modify execution flow, malicious step injection via dynamic arguments, unauthorized workflow execution through exposed Workflows API",
-        "misconfiguration": "Missing error handling exposing internal state, overly permissive callback endpoints, long workflow retention exposing execution history, missing audit logging",
+        "workflow-manipulation": "YAML definition tampering to modify execution flow, attacker-controlled arguments steering switch conditions or call URLs, unauthorized execution through the Workflows API",
+        "misconfiguration": "Missing error handling exposing internal state, overly permissive callback endpoints, execution arguments, results and history readable for up to 90 days, missing audit logging",
         "excessive-permissions": "Workflow service account with broad permissions to Cloud Functions, Cloud Run, or other services; ability to invoke any HTTP endpoint; cross-project access grants",
         "sensitive-data-exposure": "Sensitive data in workflow arguments visible in execution logs and step history, secrets passed between steps in workflow variables, HTTP call logging (LOG_ALL_CALLS) recording request and response bodies"
       },
@@ -516,7 +556,7 @@
           "Reference secrets from Secret Manager within workflow steps instead of passing them as arguments",
           "Restrict access to workflow execution history and logs with IAM and log views",
           "Avoid passing sensitive data between steps via workflow variables; retrieve from Secret Manager at each step",
-          "Grant roles/workflows.invoker only to services that must resume executions"
+          "Grant Workflows Viewer and Invoker only to principals allowed to read execution arguments and results"
         ]
       }
     },
@@ -536,30 +576,30 @@
       "threatContext": {
         "sql-injection": "Engine-specific injection (MySQL, PostgreSQL, SQL Server) depending on instance type, stored procedure abuse, dblink or postgres_fdw to reach other hosts; LOAD_FILE and pg_read_file are unavailable because cloudsqlsuperuser is not a true superuser",
         "unauthorized-access": "Public IP exposure with authorized networks misconfiguration, Cloud SQL Auth Proxy bypass, IAM database authentication misconfiguration",
-        "data-exfiltration": "Export to Cloud Storage abuse, cross-project instance clone, backup export to attacker-controlled buckets",
-        "backup-exposure": "Automated backup export, on-demand backup sharing, cross-project backup restore"
+        "data-exfiltration": "SQL dump export to attacker-controlled Cloud Storage buckets (cloudsql.instances.export), backup restored into an instance in another project, pg_dump or mysqldump with leaked database credentials",
+        "backup-exposure": "Backup restored into an instance in another project, retained and final backups outliving a deleted instance, SQL dumps left in Cloud Storage buckets with broad IAM"
       },
       "threatMitigations": {
         "sql-injection": [
           "Use Cloud SQL Insights to monitor and identify anomalous query patterns that may indicate injection attempts",
           "Avoid dblink and postgres_fdw on app-facing PostgreSQL databases and keep the local_infile flag off on MySQL instances",
-          "Connect applications exclusively via Cloud SQL Auth Proxy to enforce IAM-based authentication and encrypted connections",
+          "Use parameterized queries or prepared statements in every application and stored procedure that queries Cloud SQL",
           "Grant minimal database-level privileges using Cloud SQL IAM database authentication instead of built-in accounts"
         ],
         "unauthorized-access": [
           "Enable Cloud SQL IAM database authentication to bind database access to GCP IAM identities instead of passwords",
           "Remove public IP from Cloud SQL instances and use Private Service Connect or Cloud SQL Auth Proxy for access",
           "Configure authorized networks to restrict access to specific IP ranges when public IP is required",
-          "Enable VPC Service Controls around Cloud SQL to prevent access from outside the perimeter"
+          "Add the Cloud SQL Admin API to a VPC Service Controls perimeter"
         ],
         "data-exfiltration": [
           "Enable VPC Service Controls to restrict Cloud SQL export operations to authorized projects and buckets only",
           "Enable Data Access audit logs for Cloud SQL and export to a centralized SIEM via log sinks",
           "Use IAM Conditions to restrict cloudsql.instances.export and cloudsql.backupRuns.create to authorized principals",
-          "Restrict cross-project instance cloning by limiting cloudsql.instances.clone permissions at the organization level"
+          "Restrict cloudsql.backupRuns.get and cloudsql.instances.restoreBackup to backup administrators"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics in Security Command Center to detect Cloud SQL instances with public IPs or no SSL enforcement",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to detect Cloud SQL instances with public IPs or no SSL enforcement",
           "Enforce Organization Policy constraints such as constraints/sql.restrictPublicIp to prevent public IP assignment",
           "Set sslMode to ENCRYPTED_ONLY or TRUSTED_CLIENT_CERTIFICATE_REQUIRED and enable the log_connections and log_disconnections flags on PostgreSQL",
           "Use Terraform or Infrastructure Manager to define Cloud SQL instances as code with security baselines"
@@ -614,14 +654,14 @@
         ],
         "misconfiguration": [
           "Use Firebase Emulator Suite to unit test Firestore Security Rules before deploying to production",
-          "Enable Security Command Center to detect Firestore databases with overly permissive security rules",
+          "Alert on Firebase Rules CreateRelease and UpdateRelease entries in Admin Activity audit logs from outside the deployment pipeline",
           "Deploy Firestore Security Rules via CI/CD pipelines with mandatory code review gates",
           "Enforce Organization Policy constraints to restrict Firestore database creation to approved projects"
         ],
         "backup-exposure": [
           "Encrypt Firestore exports with CMEK using Cloud KMS keys with restricted IAM access",
           "Restrict datastore.databases.export and datastore.operations.get permissions to authorized service accounts only",
-          "Configure PITR retention to the minimum period required and restrict datastore.databases.restore permissions",
+          "Enable PITR only where needed, keep backup schedule retention short, and limit datastore.backups.restoreDatabase and datastore.databases.clone to administrators",
           "Ensure Firestore export destination buckets have VPC Service Controls and IAM policies limiting access"
         ]
       }
@@ -639,7 +679,8 @@
         "excessive-permissions",
         "sensitive-data-exposure",
         "data-lake-governance-bypass",
-        "misconfiguration"
+        "misconfiguration",
+        "backup-exposure"
       ],
       "connectionSecurity": {
         "enforcesEncryption": true
@@ -649,7 +690,8 @@
         "unauthorized-access": "Dataset sharing with allAuthenticatedUsers, overly permissive IAM roles, authorized view bypass, shared dataset enumeration",
         "data-exfiltration": "Export to Cloud Storage, data transfer to external destinations, query result extraction, table copy to attacker-controlled projects",
         "sensitive-data-exposure": "Column-level security bypass, data masking rule circumvention, query history containing sensitive data patterns",
-        "data-lake-governance-bypass": "Fine-Grained Reader granted at project level, policy-tag taxonomies with access control enforcement off, non-BigLake external tables letting users read Cloud Storage directly, row access policies missing on shared tables"
+        "data-lake-governance-bypass": "Fine-Grained Reader granted at project level, policy-tag taxonomies with access control enforcement off, non-BigLake external tables letting users read Cloud Storage directly, row access policies missing on shared tables",
+        "backup-exposure": "Table snapshots written to an attacker-writable dataset in the same organization, snapshots in development datasets with broader IAM, time travel returning recently deleted or redacted rows"
       },
       "threatMitigations": {
         "sql-injection": [
@@ -689,8 +731,14 @@
         ],
         "misconfiguration": [
           "Enforce domain restricted sharing (constraints/iam.allowedPolicyMemberDomains)",
-          "Use Security Health Analytics to find public datasets (PUBLIC_DATASET) and datasets or tables without CMEK",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to find public datasets and datasets or tables without CMEK",
           "Set default table expiration on staging datasets and enforce CMEK with constraints/gcp.restrictNonCmekServices where required"
+        ],
+        "backup-exposure": [
+          "Store table snapshots in dedicated datasets whose IAM is no broader than that of the source tables",
+          "Grant query-only users a custom role without bigquery.tables.createSnapshot",
+          "Set an expiration time on every table snapshot and delete those past their retention period",
+          "Reduce the time travel window to 48 hours on datasets where deleted or redacted data must not stay queryable"
         ]
       }
     },
@@ -713,29 +761,29 @@
       "threatContext": {
         "sql-injection": "GoogleSQL or PostgreSQL-dialect injection via string concatenation in queries and DML (ExecuteSql runs a single statement, so no stacked queries); injection into statements the application runs as Partitioned DML can rewrite or delete whole tables",
         "unauthorized-access": "IAM role misconfiguration for database-level access, fine-grained access control bypass, service account impersonation",
-        "data-exfiltration": "Export to Cloud Storage via Dataflow, backup export abuse, cross-project database restore, change streams for data capture",
+        "data-exfiltration": "Export to Cloud Storage via Dataflow, backup copied to an instance in another project and restored there, change streams for data capture",
         "backup-exposure": "Backup copy to external projects, backup retention policy abuse, cross-region backup access"
       },
       "threatMitigations": {
         "sql-injection": [
           "Use Spanner client library parameterized queries with @param bindings to prevent SQL injection in GoogleSQL statements",
-          "Restrict spanner.databases.executeSQL permissions to application service accounts and prohibit ad-hoc query access",
+          "Grant spanner.databases.select and spanner.databases.write only to application service accounts and prohibit ad-hoc query access",
           "Validate all user-supplied input at the application layer before constructing Spanner DML statements"
         ],
         "unauthorized-access": [
           "Use Spanner fine-grained access control to grant table-level and column-level permissions instead of database-level roles",
           "Enable VPC Service Controls around Spanner instances to restrict API access to authorized networks and projects",
           "Use IAM Conditions on database resource names to scope Spanner roles, and VPC Service Controls access levels to restrict source IPs",
-          "Restrict service account impersonation by limiting iam.serviceAccounts.actAs for accounts with Spanner access"
+          "Limit iam.serviceAccounts.getAccessToken (Service Account Token Creator) and iam.serviceAccounts.actAs on service accounts with Spanner access"
         ],
         "data-exfiltration": [
           "Enable VPC Service Controls to prevent Spanner backup and export operations to unauthorized projects",
           "Enable Data Access audit logs for Spanner and route to a centralized SIEM via Cloud Logging sinks",
-          "Restrict spanner.backups.create and spanner.databases.restore IAM permissions to authorized administrators only",
+          "Restrict spanner.backups.create, spanner.backups.copy and spanner.backups.restoreDatabase IAM permissions to authorized administrators only",
           "Monitor Spanner change streams for unexpected consumers that may be capturing data for exfiltration"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics in Security Command Center to detect Spanner instances without CMEK encryption",
+          "Use a Compliance Manager custom cloud control or Security Health Analytics custom module to flag Spanner databases without a CMEK key",
           "Enforce Organization Policy constraints to require CMEK encryption for all Spanner databases",
           "Define Spanner instances and IAM bindings as Terraform resources with mandatory security review in CI/CD",
           "Regularly audit Spanner IAM policies for overly broad roles using IAM Recommender"
@@ -787,17 +835,17 @@
           "Enable VPC Service Controls to prevent Bigtable backup and Dataflow export jobs to unauthorized projects",
           "Enable Data Access audit logs for Bigtable and route to Cloud Logging sinks for centralized monitoring",
           "Restrict bigtable.tables.readRows permissions and monitor for unusual scan operations via Cloud Monitoring metrics",
-          "Limit bigtable.backups.create and bigtable.backups.copy permissions to authorized administrators only"
+          "Limit bigtable.backups.create and bigtable.backups.read permissions to authorized administrators only"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics to detect Bigtable instances without CMEK encryption or overly permissive IAM bindings",
+          "Use Cloud Asset Inventory to find Bigtable clusters without a CMEK key and IAM bindings granted to external principals",
           "Enforce Organization Policy constraints to require CMEK encryption for all Bigtable instances",
           "Define Bigtable instances, clusters, and IAM bindings as Terraform resources with mandatory security review",
           "Regularly audit Bigtable IAM policies using IAM Recommender to identify and remove unused permissions"
         ],
         "backup-exposure": [
           "Encrypt all Bigtable backups with CMEK using Cloud KMS keys with restricted IAM access",
-          "Restrict bigtable.backups.copy permissions to prevent cross-project backup duplication",
+          "Restrict bigtable.backups.read to authorized administrators only",
           "Enable VPC Service Controls to prevent backup restore operations to projects outside the perimeter",
           "Configure backup retention to the minimum required period and audit backup access via Data Access audit logs"
         ]
@@ -808,7 +856,7 @@
       "name": "Memorystore",
       "provider": "gcp",
       "category": "database",
-      "description": "Managed Redis and Memcached",
+      "description": "Managed Valkey, Redis and Memcached",
       "threatIds": [
         "unauthorized-access",
         "cache-poisoning",
@@ -817,7 +865,7 @@
         "backup-exposure"
       ],
       "threatContext": {
-        "unauthorized-access": "Redis AUTH password exposure, missing IAM-based authentication, VPC network allowing broad access, Memcached without SASL",
+        "unauthorized-access": "Redis AUTH string exposure (redis.instances.getAuthString), Redis instances without AUTH or IAM authentication, unauthenticated Memcached access from any client on the authorized VPC network",
         "cache-poisoning": "Redis command injection for key manipulation, session data tampering, cache writes from any client able to reach an instance without AUTH",
         "data-exfiltration": "Instance export to a Cloud Storage bucket (redis.instances.export), key enumeration via SCAN followed by bulk GET with a leaked AUTH string; BGSAVE, SAVE and REPLICAOF are blocked by the service",
         "backup-exposure": "RDB exports in Cloud Storage buckets with broad IAM, Memorystore for Redis Cluster backups readable or exportable by over-privileged principals, exports retained past policy"
@@ -825,7 +873,7 @@
       "threatMitigations": {
         "unauthorized-access": [
           "Enable Memorystore AUTH to require password authentication for all Redis connections",
-          "Restrict Memorystore instance access to specific VPC networks and subnets via authorized network configuration",
+          "Attach instances to a dedicated VPC network and use egress firewall rules to limit which clients can reach the instance IP addresses",
           "Use IAM-based access control for Memorystore for Redis Cluster to bind access to GCP identities",
           "Enable in-transit encryption (TLS) for Memorystore Redis to prevent credential sniffing on the network"
         ],
@@ -838,17 +886,17 @@
         "data-exfiltration": [
           "Restrict redis.instances.export to backup administrators and alert on Export operations in Admin Activity audit logs",
           "Restrict Memorystore instance network access to specific VPC subnets and block all external connectivity",
-          "Enable Data Access audit logs for Memorystore and monitor for unusual connection patterns via Cloud Logging",
-          "Use VPC Service Controls to prevent Memorystore access from outside the authorized perimeter"
+          "Alert on spikes in the clients/connected and stats/network_traffic metrics in Cloud Monitoring",
+          "Add the Memorystore and Cloud Storage APIs to one VPC Service Controls perimeter"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics to detect Memorystore instances without AUTH enabled or in-transit encryption disabled",
+          "Use a Compliance Manager custom cloud control or Security Health Analytics custom module to flag Redis instances without AUTH or in-transit encryption",
           "Define Memorystore instances as Terraform resources with security baselines enforced via CI/CD review",
           "Enforce Organization Policy constraints to restrict Memorystore instance creation to approved VPC networks",
           "Regularly review Memorystore Redis configuration flags for security-relevant settings using automated compliance checks"
         ],
         "backup-exposure": [
-          "Restrict redis.instances.export and Memorystore backup permissions to backup administrators and audit them in Admin Activity logs",
+          "Restrict redis.instances.export and redis.backups.export to backup administrators and alert on both using Admin Activity and Data Access audit logs",
           "Place export buckets inside the same VPC Service Controls perimeter, with uniform bucket-level access and no public access",
           "Encrypt instances and export buckets with CMEK and apply Cloud Storage lifecycle rules to delete exports past retention"
         ]
@@ -870,8 +918,8 @@
       "threatContext": {
         "sql-injection": "PostgreSQL-compatible injection (stacked queries, UNION, blind), dblink or postgres_fdw to reach other databases, google_ml_integration to call Vertex AI models; pg_read_file and COPY ... PROGRAM need superuser, which alloydbsuperuser lacks",
         "unauthorized-access": "AlloyDB Auth Proxy bypass, IAM database authentication misconfiguration, public IP exposure, pg_hba.conf equivalent misrules",
-        "data-exfiltration": "pg_dump via Auth Proxy, cross-project cluster clone, backup export to Cloud Storage, logical replication to external PostgreSQL",
-        "backup-exposure": "Continuous backup access, point-in-time recovery to external cluster, backup export to attacker-controlled storage"
+        "data-exfiltration": "pg_dump via Auth Proxy, backup or point-in-time restore into a cluster in another project, database export to Cloud Storage (alloydb.clusters.export), logical replication to external PostgreSQL",
+        "backup-exposure": "Backup or point-in-time restore into a cluster in another project, SQL or CSV exports left in Cloud Storage buckets with broad IAM, backups retained past policy"
       },
       "threatMitigations": {
         "sql-injection": [
@@ -884,23 +932,23 @@
           "Enable AlloyDB IAM database authentication to bind database access to GCP IAM identities",
           "Use Private Service Connect to ensure AlloyDB clusters are accessible only from authorized VPC networks",
           "Enable VPC Service Controls around AlloyDB to restrict API access to authorized networks and projects",
-          "Restrict alloydb.clusters.connect and alloydb.instances.connect permissions to authorized service accounts only"
+          "Restrict alloydb.instances.connect and alloydb.users.login permissions to authorized service accounts only"
         ],
         "data-exfiltration": [
           "Enable VPC Service Controls to prevent AlloyDB cluster cloning or backup access from unauthorized projects",
           "Enable Data Access audit logs for AlloyDB and route to Cloud Logging sinks for centralized monitoring",
-          "Restrict alloydb.backups.create and alloydb.clusters.restore IAM permissions to authorized administrators only",
+          "Restrict alloydb.clusters.export, alloydb.backups.get and alloydb.clusters.create IAM permissions to authorized administrators only",
           "Monitor AlloyDB query insights for unusual data extraction patterns or large result set queries"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics to detect AlloyDB instances without CMEK encryption or with public connectivity",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to detect AlloyDB clusters without CMEK or instances with public IPs",
           "Enforce Organization Policy constraints to require CMEK encryption and Private Service Connect for all AlloyDB clusters",
           "Define AlloyDB clusters and IAM bindings as Terraform resources with mandatory security review in CI/CD",
-          "Configure AlloyDB database flags for security hardening (require SSL, audit logging, connection limits)"
+          "Set the instance SSL mode to ENCRYPTED_ONLY and enable pgAudit logging (alloydb.enable_pgaudit, the pgaudit extension and pgaudit.log)"
         ],
         "backup-exposure": [
           "Encrypt all AlloyDB continuous backups and on-demand backups with CMEK using Cloud KMS keys",
-          "Restrict alloydb.backups.create and alloydb.clusters.restore permissions to authorized administrators only",
+          "Restrict alloydb.backups.get and alloydb.clusters.create to authorized administrators only",
           "Enable VPC Service Controls to prevent backup restore to clusters outside the authorized perimeter",
           "Configure backup retention to the minimum required period and monitor backup access via Data Access audit logs"
         ]
@@ -929,7 +977,7 @@
         "bucket-misconfiguration": [
           "Enable Organization Policy constraint constraints/storage.publicAccessPrevention to block public access at the org or project level",
           "Use Uniform bucket-level access to disable legacy ACLs and manage access exclusively through IAM",
-          "Run Security Health Analytics in Security Command Center to detect publicly accessible buckets",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to detect publicly accessible buckets",
           "Apply VPC Service Controls perimeters to restrict bucket access to authorized networks and projects",
           "Alert on storage.setIamPermissions audit log entries adding allUsers or allAuthenticatedUsers, and limit storage.buckets.setIamPolicy to deployment roles"
         ],
@@ -986,20 +1034,20 @@
           "Configure Filestore NFS export options (IP-based access control) to limit clients by ipRanges, with READ_ONLY access and ROOT_SQUASH where possible"
         ],
         "data-exfiltration": [
-          "Apply VPC Service Controls perimeters to prevent Filestore data access from outside authorized projects",
+          "Add the Filestore API to a VPC Service Controls perimeter",
           "Monitor VPC Flow Logs for unusual NFS traffic volumes or connections from unexpected source IPs",
           "Restrict Filestore backup restore permissions to prevent restoration to attacker-controlled instances",
           "Use Cloud Monitoring alerts on Filestore read throughput to detect bulk data extraction"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics to detect Filestore instances with overly permissive network configurations",
+          "Use a Compliance Manager custom cloud control or Security Health Analytics custom module to flag shares without IP ranges or with NO_ROOT_SQUASH",
           "Enable encryption in transit for all NFS connections to Filestore instances",
           "Deploy Filestore instances with Terraform or Infrastructure Manager using security-hardened templates",
           "Restrict Filestore instance creation to approved tiers and networks via Organization Policy custom constraints"
         ],
         "sensitive-data-exposure": [
           "Enable CMEK encryption for Filestore instances using Cloud KMS keys with restricted access policies",
-          "Use Cloud DLP to scan data written to Filestore file shares for sensitive content",
+          "Scan Filestore file contents with Sensitive Data Protection hybrid jobs",
           "Restrict Filestore management API access to authorized personnel via IAM and VPC Service Controls"
         ],
         "backup-exposure": [
@@ -1030,7 +1078,7 @@
       "threatContext": {
         "container-escape": "Privileged pod breakout to node, hostPath volume mounts exposing node filesystem, gVisor escape from GKE Sandbox pods, kernel exploit escalation via CAP_SYS_ADMIN",
         "misconfiguration": "Workload Identity Federation not enabled (pods read the node service account token and kube-env from the metadata server), Pod Security Standards not enforced, public GKE cluster endpoint, overly permissive RBAC bindings, missing network policies",
-        "unauthorized-access": "Metadata server credential theft (http://metadata.google.internal), exposed Kubernetes Dashboard, default compute service account with broad permissions, anonymous RBAC authentication",
+        "unauthorized-access": "Metadata server credential theft (metadata.google.internal), exposed Kubernetes Dashboard, over-privileged default compute service account, RBAC bindings to system:anonymous or system:authenticated",
         "privilege-escalation": "ServiceAccount token abuse, node service account impersonation, create pods/exec permission abuse for cluster takeover, hostPID namespace sharing for process injection",
         "supply-chain-attack": "Malicious images from Artifact Registry, compromised Helm charts, Binary Authorization bypass, admission controller circumvention for unverified images",
         "credential-theft": "Pod access to GCP metadata server (http://metadata.google.internal) for service account token theft, Workload Identity token extraction, GKE node service account credential abuse",
@@ -1043,37 +1091,37 @@
           "Use GKE Autopilot, which blocks privileged pods and host namespaces by default, and set runtimeClassName: gvisor to run untrusted pods in GKE Sandbox",
           "Enable GKE Sandbox (gVisor) on Standard clusters for untrusted workloads to add kernel-level isolation",
           "Enforce Pod Security Standards at the namespace level using GKE built-in PodSecurity admission controller",
-          "Disable hostPath volume mounts and privileged mode via GKE Policy Controller constraints"
+          "Enroll clusters in a release channel and keep node auto-upgrade on"
         ],
         "misconfiguration": [
-          "Use Security Health Analytics in Security Command Center to detect GKE misconfigurations such as legacy ABAC, disabled network policy, and public endpoints",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to detect public endpoints, legacy ABAC and disabled network policy",
           "Enable Workload Identity on all GKE clusters to eliminate the need for node-level metadata server access",
-          "Enable GKE Dataplane V2 with network policy enforcement to restrict pod-to-pod traffic by default",
+          "Enable GKE Dataplane V2 or network policy enforcement and apply a default-deny NetworkPolicy in every workload namespace",
           "Use GKE Config Sync to enforce consistent security policies across clusters from a Git repository"
         ],
         "unauthorized-access": [
           "Enable authorized networks on the GKE control plane to restrict API server access to trusted CIDR ranges",
           "Use private GKE clusters with no public endpoint and access the API server via Cloud Interconnect or Cloud VPN",
           "Replace the default compute service account with dedicated least-privilege Workload Identity service accounts per namespace",
-          "Disable legacy ABAC and enforce RBAC-only authentication on all GKE clusters"
+          "Remove non-default RBAC bindings to system:anonymous, system:unauthenticated and system:authenticated, and block new ones with constraints/container.managed.disableRBACSystemBindings"
         ],
         "privilege-escalation": [
-          "Restrict iam.serviceAccounts.actAs and container.pods.create permissions using IAM Conditions scoped to specific namespaces",
-          "Use GKE Policy Controller to enforce constraints that block hostPID, hostNetwork, and hostIPC on all pods",
+          "Grant pod create and exec rights through namespaced RBAC Roles instead of project-wide GKE IAM roles, and restrict iam.serviceAccounts.actAs on node service accounts",
+          "Enforce the Baseline or Restricted Pod Security Standard with PodSecurity admission",
           "Enable Binary Authorization to prevent deployment of unsigned or untrusted container images that may contain escalation tools",
           "Disable automounting of ServiceAccount tokens by setting automountServiceAccountToken: false on pods that do not need API access"
         ],
         "supply-chain-attack": [
           "Enable Binary Authorization to enforce container image attestation policies before GKE deployment",
           "Configure Artifact Registry vulnerability scanning and block deployment of images with critical CVEs via Binary Authorization",
-          "Reference images by digest in Pod specs and enforce it with Policy Controller",
-          "Apply GKE Policy Controller constraints to restrict allowed container registries to your organization's Artifact Registry"
+          "Reference images by digest in Pod specs and enforce it with a ValidatingAdmissionPolicy",
+          "Restrict Pod images to your organization's Artifact Registry repositories with a ValidatingAdmissionPolicy"
         ],
         "credential-theft": [
           "Enable Workload Identity to bind Kubernetes ServiceAccounts to GCP IAM service accounts and eliminate metadata server credential exposure",
           "Run node pools as a dedicated least-privilege service account instead of the Compute Engine default service account",
           "Use GKE Secret Manager add-on to mount secrets directly from Secret Manager instead of storing credentials in cluster",
-          "Block hostNetwork pods with Policy Controller"
+          "Block hostNetwork pods by enforcing the Baseline Pod Security Standard with PodSecurity admission"
         ],
         "lateral-movement": [
           "Enable GKE Dataplane V2 and define Kubernetes NetworkPolicies to enforce default-deny ingress and egress between namespaces",
@@ -1124,7 +1172,7 @@
           "Use Artifact Registry repository-level IAM bindings with roles/artifactregistry.reader scoped to specific service accounts instead of project-wide access",
           "Enable VPC Service Controls to restrict Artifact Registry API access and prevent image pull or push from outside the authorized perimeter",
           "Remove allUsers and allAuthenticatedUsers bindings and use Organization Policy constraints to prevent public repository creation",
-          "Use Workload Identity for GKE and Cloud Run service accounts instead of service account keys to authenticate with Artifact Registry"
+          "Grant roles/artifactregistry.reader to dedicated GKE node service accounts, and use Workload Identity Federation instead of service account keys for external CI"
         ],
         "misconfiguration": [
           "Enable Artifact Analysis automatic scanning on all repositories and configure alerting in Security Command Center for critical vulnerabilities",
@@ -1155,6 +1203,9 @@
         "excessive-permissions",
         "privilege-escalation"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
         "supply-chain-attack": "Malicious cloudbuild.yaml in source repos, compromised builder images from Artifact Registry, dependency confusion in build steps",
         "injection-attack": "Command injection via substitution variables, malicious build triggers from untrusted repos, script injection in build steps",
@@ -1169,7 +1220,7 @@
           "Enable Binary Authorization to enforce container image signing and verification before deployment from Cloud Build pipelines",
           "Use Artifact Registry vulnerability scanning to automatically scan builder images and built artifacts for known CVEs",
           "Pin all builder image versions in cloudbuild.yaml to specific SHA256 digests instead of mutable tags",
-          "Configure Artifact Registry remote repositories with upstream source restrictions to prevent dependency confusion"
+          "Resolve packages only through an Artifact Registry virtual repository that prioritizes private packages, and pin dependencies with hash-verified lock files"
         ],
         "injection-attack": [
           "Avoid using Cloud Build substitution variables directly in shell commands; validate and sanitize all substitution values",
@@ -1185,13 +1236,13 @@
         ],
         "credential-theft": [
           "Access secrets via Secret Manager integration in cloudbuild.yaml (availableSecrets) instead of passing credentials as substitution variables",
-          "Use Workload Identity Federation for Cloud Build to access external resources without storing long-lived credentials",
+          "Grant roles/cloudbuild.tokenAccessor only to builds that must push, and roles/cloudbuild.readTokenAccessor to other builds",
           "Never echo secretEnv values or run set -x in build steps, and restrict who can read build logs in Cloud Logging and the logs bucket",
           "Restrict secretmanager.versions.access permissions on the Cloud Build service account to only the specific secrets required"
         ],
         "unauthorized-access": [
-          "Use VPC Service Controls to restrict Cloud Build API access to authorized networks and prevent builds from accessing external resources",
-          "Restrict cloudbuild.builds.create and cloudbuild.triggers.run permissions to authorized CI/CD service accounts and administrators",
+          "Run builds in private pools inside a VPC Service Controls perimeter and enforce them with the constraints/cloudbuild.allowedWorkerPools organization policy",
+          "Restrict cloudbuild.builds.create to authorized CI/CD service accounts and administrators",
           "Configure Cloud Build private pools with no public IP to prevent direct internet access from build environments",
           "Enable Cloud Audit Logs for all Cloud Build operations and route to a centralized SIEM for monitoring"
         ],
@@ -1202,7 +1253,7 @@
           "Regularly audit Cloud Build service account permissions using IAM Recommender and remove unused roles"
         ],
         "privilege-escalation": [
-          "Restrict iam.serviceAccounts.actAs on the Cloud Build service account to prevent impersonation of higher-privilege accounts",
+          "Grant actAs on build service accounts only to users who may run builds as them, and give build service accounts no actAs or getAccessToken rights on more privileged accounts",
           "Run each trigger as a dedicated, per-pipeline least-privilege service account",
           "Use custom builder images from your own Artifact Registry with minimal tools instead of community-maintained builders",
           "Enforce separation of duties by requiring different service accounts for build, deploy, and infrastructure operations"
@@ -1230,12 +1281,12 @@
       },
       "threatContext": {
         "credential-theft": "IAM binding abuse to access secretmanager.versions.access, service account impersonation to read secrets, secret version exposure via compromised Cloud Functions, organization-wide roles granting secret access",
-        "misconfiguration": "Organization-wide IAM bindings granting secret access, missing CMEK encryption, no secret rotation policy, overly broad project-level roles (Editor/Owner) granting implicit access",
-        "excessive-permissions": "Project Editor/Owner roles granting implicit secret access, service accounts with roles/secretmanager.admin, unused bindings not cleaned up, overly broad conditions on IAM policies",
+        "misconfiguration": "Organization-wide IAM bindings granting secret access, missing CMEK encryption, no secret rotation policy, project-level Owner or secretAccessor grants exposing every secret in the project",
+        "excessive-permissions": "Project Owner role granting implicit access to every secret value, service accounts with roles/secretmanager.admin, unused bindings not cleaned up, overly broad conditions on IAM policies",
         "audit-logging-bypass": "Cloud Audit Logs DATA_READ disabled for Secret Manager, log sink deletion or filter modification, IAM permissions to modify logging configuration, audit log exclusion filters",
         "unauthorized-access": "Secret Manager API access without VPC Service Controls, missing organization policy constraints, service account key theft enabling access from outside GCP, allAuthenticatedUsers binding on secrets",
         "sensitive-data-exposure": "Secret values logged in Cloud Functions/Cloud Run stdout, exposed through application error messages, secret names revealing infrastructure topology, plaintext secrets in Compute Engine metadata",
-        "data-exfiltration": "Systematic ListSecrets + AccessSecretVersion enumeration to extract all secrets, cross-project service account impersonation for secret access, secret replication to attacker-controlled projects",
+        "data-exfiltration": "Systematic ListSecrets + AccessSecretVersion enumeration to extract all secrets, cross-project service account impersonation for secret access, external principals added to a secret's IAM policy",
         "privilege-escalation": "Stored secrets containing service account keys or database admin credentials, secret access enabling pivot to higher-privilege GCP resources, impersonation chain through stored credentials"
       },
       "threatMitigations": {
@@ -1258,7 +1309,6 @@
           "Use IAM Conditions on resource.name and request.time to scope secretAccessor grants to specific secrets or time windows"
         ],
         "audit-logging-bypass": [
-          "Enable Data Access audit logs for Secret Manager at the project or organization level and lock the configuration",
           "Route Secret Manager audit logs to a separate project's Cloud Logging bucket with locked retention policies",
           "Create Cloud Monitoring alerts for changes to Secret Manager audit log configurations or log sink deletions",
           "Enable Data Access audit logs for Secret Manager in the organization-level audit config"
@@ -1271,8 +1321,8 @@
         ],
         "sensitive-data-exposure": [
           "Avoid logging secret values in Cloud Functions, Cloud Run, or application stdout; use structured logging that excludes secret payloads",
-          "Use neutral secret IDs and keep descriptive detail in restricted labels or documentation",
-          "Enable Cloud DLP scanning on application logs to detect and alert on inadvertently logged secret values",
+          "Use neutral secret IDs and keep sensitive detail out of labels and annotations",
+          "Route application logs to Cloud Storage or BigQuery and scan them with Sensitive Data Protection inspection jobs to find logged secret values",
           "Move secrets out of Compute Engine instance metadata and startup scripts into Secret Manager, fetched at runtime"
         ],
         "data-exfiltration": [
@@ -1315,14 +1365,14 @@
         "unauthorized-access": "Cloud KMS API access without VPC Service Controls, missing organization policy constraints for key usage, compromised service account keys used from external locations",
         "audit-logging-bypass": "Cloud Audit Logs DATA_READ disabled for KMS operations, log sink deletion preventing decrypt operation visibility, audit log exclusion filters hiding key usage",
         "sensitive-data-exposure": "Decrypted data cached in application memory, key metadata revealing encryption architecture, key names exposing resource relationships, asymmetric key public material exposure",
-        "data-exfiltration": "Bulk decryption of CMEK-encrypted data using compromised key access, cross-project key IAM grants enabling decryption from attacker-reachable projects, setIamPolicy on a key adding an external principal; key material itself is not exportable",
-        "privilege-escalation": "KMS key access enabling decryption of secrets in Secret Manager, key IAM policy modification granting persistent access, CMEK access enabling reading of encrypted resources across services"
+        "data-exfiltration": "Decryption of stolen application-encrypted data or wrapped data keys (DEKs), key IAM grants to attacker-reachable projects, setIamPolicy adding an external principal to a key",
+        "privilege-escalation": "Decrypt access to envelope encryption keys exposing stored credentials, key IAM policy modification granting persistent access, actAs on a service account with decrypt rights"
       },
       "threatMitigations": {
         "credential-theft": [
           "Use VPC Service Controls to restrict Cloud KMS API access and prevent key operations from outside the authorized perimeter",
           "Grant cloudkms.cryptoKeyVersions.useToDecrypt at the individual key level instead of key ring or project level",
-          "Restrict service account impersonation (iam.serviceAccounts.actAs) for accounts with KMS decrypt permissions",
+          "Restrict iam.serviceAccounts.getAccessToken (Token Creator) and actAs on service accounts that hold KMS decrypt permissions",
           "Monitor Cloud KMS Data Access audit logs for unusual decrypt operations that may indicate stolen credential usage"
         ],
         "misconfiguration": [
@@ -1381,6 +1431,9 @@
         "excessive-permissions",
         "misconfiguration"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
         "privilege-escalation": "iam.serviceAccounts.actAs to deploy Cloud Run, Functions or VMs as a privileged service account, getAccessToken or signJwt via Token Creator, serviceAccountKeys.create, setIamPolicy at project or org level, iam.roles.update on custom roles, domain-wide delegation to impersonate Workspace users",
         "credential-theft": "Service account key theft, exported JSON keys in repositories, metadata server token extraction",
@@ -1388,8 +1441,8 @@
       },
       "threatMitigations": {
         "privilege-escalation": [
-          "Restrict iam.serviceAccounts.actAs and iam.serviceAccountKeys.create permissions to prevent service account impersonation",
-          "Use IAM Conditions to limit setIamPolicy and role-granting permissions by resource, time, or IP address",
+          "Grant actAs, getAccessToken (Token Creator) and serviceAccountKeys.create only on individual service accounts to named principals, never project-wide",
+          "Limit which roles delegated admins can grant with an IAM Condition on iam.googleapis.com/modifiedGrantsByRole, and keep setIamPolicy to a small admin group",
           "Enable Security Command Center Event Threat Detection to alert on anomalous IAM privilege grants",
           "Implement Organization Policy constraints (e.g., iam.allowedPolicyMemberDomains) to restrict who can receive IAM bindings"
         ],
@@ -1400,7 +1453,7 @@
           "Where keys are unavoidable, cap their lifetime with the iam.serviceAccountKeyExpiryHours constraint and prefer short-lived tokens from the IAM Credentials API"
         ],
         "excessive-permissions": [
-          "Use IAM Recommender to continuously identify and remove unused permissions across all IAM bindings",
+          "Review IAM Recommender role recommendations on projects, folders and the organization, and remove or replace roles with unused permissions",
           "Replace primitive roles (Owner/Editor/Viewer) with predefined or custom roles scoped to specific services",
           "Enforce Organization Policy iam.allowedPolicyMemberDomains to prevent external identity bindings",
           "Implement Policy Analyzer to audit effective permissions and detect overly broad access patterns"
@@ -1409,7 +1462,7 @@
           "Use Organization Policy constraints to enforce IAM security baselines (e.g., domain restrictions, key creation limits)",
           "Run Security Health Analytics to detect IAM misconfigurations such as primitive role usage and public bindings",
           "Deploy IAM policies via Terraform with code review gates to prevent manual misconfigurations",
-          "Enable Cloud Audit Logs for IAM Admin Activity and monitor for policy changes in real time"
+          "Alert on Admin Activity audit log entries for SetIamPolicy, custom role changes and service account key creation"
         ]
       }
     },
@@ -1426,10 +1479,14 @@
         "misconfiguration",
         "sensitive-data-exposure"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
         "account-takeover": "Credential stuffing against Firebase Auth endpoints, social provider misconfiguration, weak password policies",
         "token-theft": "Firebase ID token interception, custom token abuse, session cookie theft from web apps",
-        "broken-authentication": "Email enumeration enabled, anonymous authentication misuse, disabled email verification"
+        "broken-authentication": "Email enumeration enabled, anonymous authentication misuse, disabled email verification",
+        "misconfiguration": "Open sign-up on invite-only apps using the public API key, SMS pumping fraud through an unrestricted SMS region policy, project-level settings assumed to cover tenants"
       },
       "threatMitigations": {
         "account-takeover": [
@@ -1454,13 +1511,12 @@
           "Review and restrict authorized domains in Identity Platform to prevent phishing via unauthorized redirect URIs",
           "Disable unused authentication providers (e.g., anonymous, phone) to reduce attack surface",
           "Use Identity Platform multi-tenancy to isolate authentication contexts for different applications",
-          "Enable Cloud Audit Logs for Identity Platform admin operations to track configuration changes"
+          "Enable user activity logging, and alert on Admin Activity audit log entries that change project or tenant configuration"
         ],
         "sensitive-data-exposure": [
           "Configure Identity Platform custom claims to avoid storing sensitive user data in ID tokens",
           "Use Cloud Logging exclusion filters to prevent user PII from appearing in authentication logs",
-          "Restrict Identity Platform Admin SDK access to authorized service accounts with least-privilege IAM roles",
-          "Enable Identity Platform user data encryption with CMEK where supported for sensitive user profile data"
+          "Restrict Identity Platform Admin SDK access to authorized service accounts with least-privilege IAM roles"
         ]
       }
     },
@@ -1478,6 +1534,9 @@
         "token-theft",
         "excessive-permissions"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
         "account-takeover": "Compromised external IdP, phishing workforce identity pool credentials, MFA bypass via IdP vulnerabilities",
         "privilege-escalation": "Users editing self-service IdP attributes or group memberships that are mapped into IAM principalSets, bindings granted to the whole pool, a workforcePoolAdmin adding a provider that trusts an IdP the attacker controls",
@@ -1490,7 +1549,7 @@
           "Enforce MFA at the external IdP level before federating into GCP workforce identity pools",
           "Configure attribute conditions on workforce identity pool providers to restrict which IdP users can authenticate",
           "Use workforce identity pool session duration limits to reduce the window of compromised credential abuse",
-          "Monitor Cloud Audit Logs for workforce identity authentication events and alert on anomalous login patterns"
+          "Enable Data Access audit logs (Admin Read) for the Security Token Service and Cloud OAuth APIs, and alert on anomalous workforce sign-ins"
         ],
         "privilege-escalation": [
           "Map only IdP-controlled, non-user-editable claims into attributes used in IAM bindings, and gate sign-in with provider attribute conditions",
@@ -1499,25 +1558,25 @@
           "Audit workforce identity IAM bindings regularly using Policy Analyzer to detect over-privileged mappings"
         ],
         "credential-theft": [
-          "Require signed SAML assertions and validate assertion signatures against the IdP's current certificate",
+          "Protect the IdP signing key, and remove old or suspected-stolen signing keys from the provider's IdP metadata promptly",
           "Configure short-lived OIDC token lifetimes at the IdP and enforce session duration limits in the workforce pool",
           "Use encrypted SAML assertions for workforce identity federation to prevent response interception",
-          "Enable Cloud Audit Logs for workforce identity pool operations and alert on token creation from unusual sources"
+          "Enable Data Access audit logs (Admin Read) for the Security Token Service API and alert on token exchanges from unexpected IP addresses"
         ],
         "misconfiguration": [
-          "Restrict workforce identity pool provider creation and modification via Organization Policy or IAM role restrictions",
+          "Grant roles/iam.workforcePoolAdmin only to a small set of administrators and review its organization-level bindings regularly",
           "Validate IdP metadata URLs and certificates during workforce pool provider configuration",
           "Manage workforce pools and providers with Terraform or Infrastructure Manager under version control and peer review",
-          "Enable Security Command Center to detect workforce identity configurations with overly permissive attribute mappings"
+          "Alert on Cloud Audit Logs entries that create or update workforce pool providers, and review each change to attribute mappings and conditions"
         ],
         "token-theft": [
           "Set the workforce pool session duration to the shortest workable value",
-          "Revoke a compromised user's sessions with gcloud iam workforce-pools subjects revoke-sessions, then disable the user at the IdP",
+          "Disable a compromised user at the IdP first, then revoke their sessions with gcloud iam workforce-pools subjects revoke-sessions",
           "Require the IdP to enforce phishing-resistant MFA and managed-device conditions before issuing assertions to the workforce pool"
         ],
         "excessive-permissions": [
           "Bind roles to specific principalSet group or attribute identifiers rather than to the whole workforce pool",
-          "Replace basic roles bound to workforce principals with predefined or custom roles, guided by IAM role recommendations",
+          "Replace basic roles bound to workforce principals with predefined or custom roles that match each group's tasks",
           "Audit effective access of workforce principals with Policy Analyzer and remove bindings for groups or attributes that no longer need them"
         ]
       }
@@ -1537,7 +1596,7 @@
         "audit-logging-bypass"
       ],
       "threatContext": {
-        "network-misconfiguration": "Firewall rules allowing 0.0.0.0/0 ingress, overly permissive service account network tags, shared VPC host project misconfigurations, VPC peering with excessive routes exported",
+        "network-misconfiguration": "Firewall rules allowing 0.0.0.0/0 ingress, rules targeting network tags that anyone able to edit the VM can add, shared VPC host project misconfigurations, VPC peering with excessive routes exported",
         "unauthorized-access": "Firewall rules allowing 0.0.0.0/0 to SSH/RDP instead of the IAP range 35.235.240.0/20, no VPC Service Controls perimeter so stolen credentials reach Google APIs from anywhere, Shared VPC service projects granted compute.networkUser on every subnet, PSC endpoints or peering exposing producer services to unintended consumers",
         "data-exfiltration": "VPC peering to attacker projects, unmonitored Cloud NAT egress, VPC Flow Logs disabled allowing stealthy exfiltration, Interconnect/VPN to untrusted networks",
         "lateral-movement": "Flat VPC without subnet isolation, firewall rules allowing internal 0.0.0.0/0, Shared VPC enabling cross-project pivoting, service account impersonation across VPC resources",
@@ -1546,7 +1605,7 @@
       },
       "threatMitigations": {
         "network-misconfiguration": [
-          "Use Security Health Analytics to detect firewall rules with 0.0.0.0/0 ingress and overly permissive configurations",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to detect firewall rules open to 0.0.0.0/0",
           "Enforce Organization Policy constraints (compute.restrictVpcPeering, compute.restrictSharedVpcSubnetworks) to limit network exposure",
           "Enable Firewall Insights to identify overly permissive, shadowed, and unused firewall rules",
           "Deploy VPC firewall rules via Terraform with peer-reviewed pull requests to prevent manual misconfigurations"
@@ -1566,12 +1625,12 @@
         "lateral-movement": [
           "Implement subnet-level firewall rules with service account-based targeting for micro-segmentation within the VPC",
           "Use Hierarchical Firewall Policies at organization or folder level to enforce baseline network segmentation",
-          "Enable VPC Flow Logs and integrate with Security Command Center for lateral movement detection",
+          "Enable VPC Flow Logs and Firewall Rules Logging, and alert in your SIEM on denied or unexpected connections between segments",
           "Deploy Network Intelligence Center Connectivity Tests to validate intended network isolation between segments"
         ],
         "misconfiguration": [
           "Delete the default VPC network in all projects and use custom-mode VPCs with explicitly configured subnets",
-          "Enforce Organization Policy constraints to prevent legacy network creation and restrict external IP assignment",
+          "Enforce constraints/compute.skipDefaultNetworkCreation and constraints/compute.vmExternalIpAccess at the organization level",
           "Use VPC Service Controls dry-run mode to validate perimeter configurations before enforcement",
           "Deploy Shared VPC configurations via Terraform with strict IAM bindings on the host project"
         ],
@@ -1579,7 +1638,7 @@
           "Enable VPC Flow Logs on all subnets with a sampling ratio of at least 0.5 for meaningful visibility",
           "Alert on Admin Activity audit log entries for compute.firewalls and compute.subnetworks changes that disable flow logs or firewall rules logging",
           "Set up Cloud Monitoring alerts for VPC Flow Logs or Firewall Rules Logging being disabled",
-          "Export VPC Flow Logs to an immutable log sink in a separate project to prevent tampering"
+          "Route VPC Flow Logs to a locked log bucket in a separate project"
         ]
       }
     },
@@ -1605,8 +1664,8 @@
       },
       "threatMitigations": {
         "dos-attack": [
-          "Configure per-API-key and per-consumer quota limits in the Endpoints service configuration",
-          "Set ESP proxy connection timeout and maximum request size limits to prevent resource exhaustion",
+          "Configure per-minute quotas per consumer project in the Endpoints service configuration, giving each API consumer its own project",
+          "Set a short x-google-backend deadline on each operation and enforce request size limits in the backend",
           "Place Cloud Endpoints behind Cloud Load Balancing with Cloud Armor rate limiting policies",
           "Monitor Endpoints service metrics in Cloud Monitoring and alert on request rate anomalies"
         ],
@@ -1614,12 +1673,12 @@
           "Require API key validation and JWT authentication on all Cloud Endpoints methods in the OpenAPI spec",
           "Configure ESP to validate JWT tokens against specific issuers and audiences for each endpoint",
           "Use service account authentication with IAM for service-to-service calls through Cloud Endpoints",
-          "Restrict CORS origins in the OpenAPI specification to prevent credential exposure to unauthorized domains"
+          "Restrict CORS origins with the ESPv2 --cors_allow_origin or --cors_allow_origin_regex startup flags, or in the backend when allowCors is on"
         ],
         "sensitive-data-exposure": [
-          "Configure Cloud Logging exclusion filters to prevent request and response bodies from appearing in Endpoints logs",
+          "Leave tokens, cookies and PII fields out of the ESPv2 --log_request_headers, --log_response_headers and --log_jwt_payloads flags",
           "Use API keys server-side only and never expose them in client-side URLs or browser requests",
-          "Customize ESP error responses to avoid leaking backend service details or stack traces",
+          "Return generic errors from the backend and keep stack traces and internal hostnames out of its responses",
           "Enable CMEK encryption for Cloud Logging log buckets containing Endpoints access logs"
         ],
         "misconfiguration": [
@@ -1657,21 +1716,21 @@
         "injection-attack": "JavaScript policy code injection, target endpoint URL manipulation, SOAP/XML injection through message transformation policies, JSONPath injection in ExtractVariables",
         "dos-attack": "Spike arrest policy bypass, quota exhaustion across API products, target server connection pool exhaustion, message payload attacks",
         "broken-authentication": "OAuth token validation bypass, API key without product binding, VerifyAPIKey policy misconfiguration, HMAC signature validation flaws",
-        "sensitive-data-exposure": "Debug session data exposure, trace capturing sensitive payloads, analytics collecting PII, KVM storing secrets without encryption",
+        "sensitive-data-exposure": "Debug session data exposure, trace capturing sensitive payloads, analytics collecting PII, KVM values read without the private. prefix appearing decrypted in debug sessions",
         "misconfiguration": "Proxy deployment without security policies, overly permissive base path routing, missing TLS validation for target endpoints, API products without quota limits",
         "unauthorized-access": "Proxies deployed without VerifyAPIKey or OAuthV2 in a flow hook, API products granting broad proxy and resource paths, developer apps auto-approved, target backends reachable directly without mTLS from Apigee, broad Apigee IAM roles (apigee.admin) on the organization"
       },
       "threatMitigations": {
         "injection-attack": [
-          "Apply Apigee OASValidation policy to validate incoming requests against the OpenAPI specification",
+          "Apply the OASValidation policy with ValidateMessageBody set to true to check request parameters and JSON bodies against the OpenAPI specification",
           "Use Apigee RegularExpressionProtection policy to detect and block injection patterns in request payloads",
           "Implement Apigee JSONThreatProtection and XMLThreatProtection policies to limit payload depth, size, and structure",
           "Avoid dynamic JavaScript policy code that evaluates user input; use declarative Apigee policies instead"
         ],
         "dos-attack": [
           "Configure Apigee SpikeArrest policy per API proxy to limit request bursts and prevent backend overload",
-          "Set quota limits on Apigee API products to cap per-developer and per-app request volume",
-          "Use Apigee ConcurrentRateLimit policy to restrict simultaneous connections to target backend servers",
+          "Add a Quota policy with UseQuotaConfigInAPIProduct after VerifyAPIKey or OAuthV2 in each proxy",
+          "Attach Cloud Armor rate limiting policies to the load balancer in front of Apigee",
           "Monitor Apigee Analytics dashboards for traffic anomalies and configure alert conditions for unusual patterns"
         ],
         "broken-authentication": [
@@ -1682,15 +1741,15 @@
         ],
         "sensitive-data-exposure": [
           "Disable Apigee debug sessions in production environments or restrict them to authorized administrators via IAM",
-          "Use Apigee Data Masking configuration to redact sensitive fields from trace and analytics data",
-          "Store secrets in Apigee Encrypted KVMs and restrict KVM access to specific API proxies",
+          "Define debug masks (DebugMask) for sensitive headers, payload fields and variables in every environment",
+          "Store secrets in KVMs scoped to one API proxy and read them only into private.-prefixed variables",
           "Configure Apigee analytics data collection to exclude PII fields from custom analytics variables"
         ],
         "misconfiguration": [
           "Enforce Apigee shared flows as flow hooks to apply security policies (auth, rate limiting) on every proxy automatically",
           "Require TLS 1.2+ validation on all Apigee target server configurations to prevent backend traffic interception",
           "Use Apigee API proxy revision deployment with CI/CD gates to enforce security policy presence before deployment",
-          "Set default quota and rate limiting on all Apigee API products to prevent unlimited access"
+          "Set a quota on every API product and a default limit in the Quota policy that reads it"
         ],
         "unauthorized-access": [
           "Attach authentication shared flows (VerifyAPIKey or OAuthV2) as pre-proxy flow hooks",
@@ -1714,15 +1773,15 @@
       ],
       "threatContext": {
         "cache-poisoning": "Default cache key is protocol, host, path and query, so headers the origin reflects (X-Forwarded-Host, X-Original-URL) are unkeyed unless added via includeHttpHeaders, letting one poisoned JS or HTML object reach every user of that edge (mass XSS). FORCE_CACHE_ALL ignores Cache-Control private/no-store and caches per-user responses, enabling web cache deception; Vary abuse can fragment or bypass the cache.",
-        "misconfiguration": "Caching sensitive user-specific responses, missing cache control headers allowing stale data, origin shield misconfiguration, negative caching exposing errors",
+        "misconfiguration": "Caching sensitive user-specific responses, missing cache control headers allowing stale data, negative caching exposing errors",
         "dos-attack": "Cache bypass forcing origin requests, large object requests exhausting origin bandwidth, cache invalidation abuse, origin connection pool exhaustion",
         "sensitive-data-exposure": "Cached responses containing authorization tokens, Cloud Logging with PII in URLs, signed URL secrets exposure, error responses revealing backend architecture"
       },
       "threatMitigations": {
         "cache-poisoning": [
-          "Configure Cloud CDN cache key policies to include only necessary query parameters and headers, excluding attacker-controllable values",
+          "Include in the cache key every query parameter, cookie and supported header that changes the origin response, and make the origin ignore all other request values",
           "Set appropriate Cache-Control and Vary headers at the origin to prevent caching of user-specific or dynamic responses",
-          "Enable Cloud CDN cache invalidation logging and monitor for unauthorized invalidation requests via Cloud Audit Logs",
+          "Block requests that include X-Forwarded-Host, X-Original-URL or X-Rewrite-URL with a Cloud Armor rule, or add headers the origin reflects to the cache key",
           "Never use FORCE_CACHE_ALL on backends serving dynamic or authenticated content; use CACHE_ALL_STATIC or USE_ORIGIN_HEADERS"
         ],
         "misconfiguration": [
@@ -1733,13 +1792,13 @@
         ],
         "dos-attack": [
           "Place Cloud CDN behind Cloud Load Balancing with Cloud Armor security policies for DDoS protection and rate limiting",
-          "Configure Cloud CDN origin shield to reduce origin load from cache misses across multiple edge locations",
-          "Set maximum object size limits and connection timeout values on the Cloud CDN backend service",
+          "Limit the query parameters in the cache key with a query string include list",
+          "Allow origin traffic only from load balancer source ranges, and use private origin authentication for S3-compatible buckets",
           "Monitor Cloud CDN metrics (cache hit ratio, origin request count) in Cloud Monitoring and alert on sudden drops in hit ratio"
         ],
         "sensitive-data-exposure": [
-          "Configure cache key exclusion of sensitive query parameters (tokens, API keys) in Cloud CDN cache key policy",
-          "Use Cloud CDN signed URLs instead of passing authentication tokens in cacheable URL paths",
+          "Move tokens out of query strings into headers or signed cookies, and never exclude an authorization parameter from the cache key",
+          "Validate signed URL and signed cookie signatures at the origin and reject unsigned requests, removing public access from Cloud Storage backends",
           "Keep tokens and PII out of URLs, and restrict access to Cloud CDN log buckets",
           "Set Cache-Control: private or no-store on origin responses containing sensitive data to prevent CDN caching"
         ]
@@ -1760,8 +1819,8 @@
       ],
       "threatContext": {
         "misconfiguration": "SSL policy allowing TLS 1.0/1.1, health check misconfiguration routing to unhealthy backends, URL map routing errors exposing internal services, missing Cloud Armor integration",
-        "dos-attack": "Backend service connection exhaustion, global forwarding rule abuse for amplification, health check manipulation, WebSocket connection flooding",
-        "sensitive-data-exposure": "TLS termination at load balancer with unencrypted backend traffic, access logs containing sensitive headers, custom headers exposing internal topology",
+        "dos-attack": "L7 request floods overloading backends, slow requests holding backend connections open, WebSocket connection flooding, autoscaling cost from flood traffic",
+        "sensitive-data-exposure": "TLS termination at load balancer with unencrypted backend traffic, access logs recording tokens or PII in request URLs and referrers, custom headers exposing internal topology",
         "network-misconfiguration": "Internal load balancer exposed via external forwarding rule, firewall rules allowing direct backend access bypassing LB, proxy-only subnet misconfiguration",
         "unauthorized-access": "Backend service access without proper IAM authentication, URL map routing rules bypassing authentication requirements, missing Cloud Armor security policy on internet-facing load balancers"
       },
@@ -1769,25 +1828,25 @@
         "misconfiguration": [
           "Configure SSL policies with minimum TLS 1.2 and MODERN or RESTRICTED cipher suite profiles on all HTTPS load balancers",
           "Deploy load balancer configurations via Terraform with validated URL maps and health check settings",
-          "Use Security Health Analytics to detect load balancers without Cloud Armor security policies attached",
-          "Enable Cloud Audit Logs for Compute Engine networking APIs to track all load balancer configuration changes"
+          "Query Cloud Asset Inventory for external backend services with no securityPolicy, and fix HTTP load balancer and weak SSL policy findings in Security Command Center",
+          "Alert on Admin Activity audit log entries that change forwarding rules, URL maps, target proxies, SSL policies or backend services"
         ],
         "dos-attack": [
-          "Attach Cloud Armor security policies with Adaptive Protection enabled on all internet-facing load balancers",
-          "Configure backend service connection draining and timeout settings to prevent connection exhaustion",
-          "Set maximum connections per backend instance and configure rate limiting via Cloud Armor rules",
+          "Attach Cloud Armor policies to external Application and proxy Network Load Balancers, and enable Adaptive Protection on global and classic Application Load Balancers",
+          "Set backend service timeouts (timeoutSec) to the shortest workable value",
+          "Add Cloud Armor throttle or rate-based ban rules on external backend services",
           "Use Cloud Monitoring alerts on load balancer backend latency and error rate metrics to detect volumetric attacks"
         ],
         "sensitive-data-exposure": [
           "Enable re-encryption to backends using TLS (HTTPS or HTTP/2 with TLS) to prevent unencrypted traffic between LB and backends",
           "Keep tokens and PII out of URLs, and restrict access to load balancer log buckets",
           "Avoid adding custom response headers that expose backend instance names, zones, or internal IP addresses",
-          "Use Google-managed SSL certificates on load balancers for automatic certificate rotation and strong TLS defaults"
+          "Use Google-managed SSL certificates on load balancers"
         ],
         "network-misconfiguration": [
           "Use internal load balancers for internal-only services and restrict access via VPC firewall rules to the proxy-only subnet",
-          "Configure firewall rules to allow traffic only from the load balancer health check ranges (35.191.0.0/16, 130.211.0.0/22) to backends",
-          "Use Security Health Analytics to detect backends accessible directly from the internet bypassing the load balancer",
+          "Allow ingress to proxy load balancer backends only from health check and GFE ranges (35.191.0.0/16, 130.211.0.0/22), plus the proxy-only subnet if Envoy-based",
+          "Use Compliance Manager or Security Health Analytics in Security Command Center to find backend VMs with public IP addresses or overly open firewall rules",
           "Deploy proxy-only subnets with correct purpose and role settings and restrict their firewall rules to load balancer traffic only"
         ],
         "unauthorized-access": [
@@ -1810,9 +1869,9 @@
         "audit-logging-bypass"
       ],
       "threatContext": {
-        "misconfiguration": "Security policy rules in preview mode, overly permissive IP allowlists, preconfigured WAF rules without tuning for false positives, missing rate limiting rules, default allow policy",
+        "misconfiguration": "Security policy rules in preview mode, overly permissive IP allowlists, untuned preconfigured WAF rules, missing rate limiting, default allow policy, payloads beyond the WAF body inspection limit",
         "dos-attack": "Adaptive protection threshold bypass, rate limiting evasion through distributed sources, bot management bypass via header manipulation, rule priority exploitation",
-        "audit-logging-bypass": "Security policy logging disabled, Cloud Logging for Cloud Armor not configured, adaptive protection alerts suppressed, preview-mode rules providing no enforcement visibility"
+        "audit-logging-bypass": "Load balancer logging left off or sampled on backend services that use Cloud Armor, log sink deletion or exclusion filters hiding request logs, Adaptive Protection alerts not routed to responders"
       },
       "threatMitigations": {
         "misconfiguration": [
@@ -1822,10 +1881,10 @@
           "Deploy Cloud Armor policies via Terraform with CI/CD review gates to prevent ad-hoc rule changes"
         ],
         "dos-attack": [
-          "Enable Cloud Armor Adaptive Protection to automatically detect and suggest mitigations for L7 DDoS attacks",
+          "Enroll in Cloud Armor Enterprise and enable Adaptive Protection",
           "Configure rate limiting rules with appropriate thresholds per IP and per client using Cloud Armor rate-based ban",
           "Use Cloud Armor bot management to detect and challenge automated traffic using reCAPTCHA Enterprise integration",
-          "Set up Cloud Monitoring alerts on Cloud Armor policy metrics (denied requests, adaptive protection events) for rapid response"
+          "Create Cloud Monitoring alerts on spikes in the blocked and allowed request counts of each security policy"
         ],
         "audit-logging-bypass": [
           "Enable logging on every backend service that uses Cloud Armor (logConfig.enable) and turn on verbose logging while tuning WAF rules",
@@ -1845,13 +1904,15 @@
         "misconfiguration",
         "dos-attack",
         "unauthorized-access",
-        "sensitive-data-exposure"
+        "sensitive-data-exposure",
+        "data-exfiltration"
       ],
       "threatContext": {
         "misconfiguration": "Dangling DNS records enabling subdomain takeover, wildcard A records exposing internal services, missing CAA records for certificate issuance control, private zone records leaking internal hostnames",
-        "dos-attack": "DNS query flooding against managed zones, DNSSEC signing overhead exploitation, DNS amplification via ANY queries",
+        "dos-attack": "DNS query flooding against managed zones, random-subdomain floods that miss resolver caches and run up per-query charges, dependence on a single DNS provider during an outage",
         "unauthorized-access": "IAM permission misconfiguration allowing zone modification, DNS peering abuse for private zone access, response policy zone manipulation for DNS hijacking",
-        "sensitive-data-exposure": "DNS query logs revealing internal service names and infrastructure, Cloud DNS query logging capturing internal hostnames, private zone records exposing internal architecture"
+        "sensitive-data-exposure": "DNS query logs revealing internal service names and infrastructure, Cloud DNS query logging capturing internal hostnames, private zone records exposing internal architecture",
+        "data-exfiltration": "DNS tunneling from a compromised VM or GKE pod, encoding data in subdomain labels resolved through the metadata server (169.254.169.254) to bypass VPC egress firewall rules"
       },
       "threatMitigations": {
         "misconfiguration": [
@@ -1861,22 +1922,28 @@
           "Deploy Cloud DNS zone configurations via Terraform with peer-reviewed changes to prevent manual errors"
         ],
         "dos-attack": [
-          "Use Cloud DNS managed zones which provide built-in anycast DNS with DDoS protection at Google scale",
+          "Serve critical public zones from a second DNS provider as well, syncing records with octoDNS",
           "Enable DNSSEC on public managed zones to prevent DNS spoofing while monitoring signing overhead",
-          "Configure Cloud Monitoring alerts on Cloud DNS query volume metrics to detect query flooding patterns",
-          "Use response policies to block queries for known malicious domains and reduce DNS abuse"
+          "Enable query logging on public zones (--log-dns-queries) and alert on spikes in a log-based metric of queries per zone",
+          "Raise TTLs on stable public records"
         ],
         "unauthorized-access": [
           "Restrict Cloud DNS IAM roles (dns.admin, dns.peer) to specific service accounts with least-privilege bindings",
-          "Use IAM Conditions on DNS zone management permissions to limit modifications by resource name or time",
-          "Restrict DNS peering to authorized VPC networks using Organization Policy constraints on VPC peering",
+          "Grant DNS roles on individual managed zones instead of the project, and add IAM Conditions to limit changes to specific record sets",
+          "Grant roles/dns.peer on projects holding producer VPC networks only to approved admins, and review existing peering zones for unexpected consumers",
           "Enable Cloud Audit Logs for Cloud DNS and alert on zone creation, deletion, or record modification events"
         ],
         "sensitive-data-exposure": [
-          "Restrict Cloud DNS query logging to only the zones where it is required and configure appropriate log retention",
+          "Enable query logging only on the VPC networks and public zones that need it, and set a short retention period on the log bucket",
           "Restrict access to DNS query logs with log views and IAM on the log bucket",
           "Place private DNS zones in Shared VPC host projects with strict IAM controls to limit zone visibility",
           "Configure log sinks for DNS query logs to a restricted-access Cloud Storage bucket with CMEK encryption"
+        ],
+        "data-exfiltration": [
+          "Enable DNS Armor threat detection on VPC networks and alert on its DNS tunneling findings in Cloud Logging",
+          "Enable Cloud DNS query logging through the VPC network's DNS server policy and alert on long, high-entropy or high-volume queries to one domain",
+          "Block egress to external resolvers on ports 53 and 853 with firewall rules",
+          "Use response policy rules to sinkhole known tunneling and dynamic DNS domains"
         ]
       }
     },
@@ -1900,7 +1967,7 @@
         "message-tampering": "Message body manipulation via compromised publisher service account, ordering key abuse to disrupt message sequencing, dead-letter topic message injection",
         "unauthorized-access": "Topic/subscription IAM bindings with allUsers or allAuthenticatedUsers, cross-project publish without proper IAM conditions, push subscription endpoint hijacking",
         "dos-attack": "Message flooding exhausting subscriber capacity, large message payloads (up to 10MB) consuming bandwidth, acknowledgment deadline manipulation causing redelivery storms",
-        "misconfiguration": "Missing CMEK encryption, push subscriptions to HTTP endpoints without authentication, overly long message retention exposing sensitive data, missing dead-letter topic losing failed messages",
+        "misconfiguration": "Missing CMEK encryption, push endpoints accepting forged deliveries without OIDC authentication, overly long message retention, missing dead-letter topic losing failed messages",
         "data-exfiltration": "New subscription attached to a topic from an attacker project (pubsub.topics.attachSubscription), push subscription to an external HTTPS endpoint, or BigQuery/Cloud Storage subscription writing every message to an attacker-readable sink"
       },
       "threatMitigations": {
@@ -1914,7 +1981,7 @@
           "Remove allUsers and allAuthenticatedUsers bindings from topic and subscription IAM policies",
           "Use VPC Service Controls to restrict Pub/Sub access to authorized projects and networks",
           "Configure push subscription endpoints with Pub/Sub-generated OIDC tokens for authentication",
-          "Enable Cloud Audit Logs for Pub/Sub data access operations and monitor for unauthorized publish/subscribe activity"
+          "Alert on Admin Activity logs for topic and subscription SetIamPolicy, CreateSubscription and UpdateSubscription calls from unexpected principals"
         ],
         "dos-attack": [
           "Configure Pub/Sub flow control settings on subscribers to limit outstanding messages and bytes",
@@ -1924,7 +1991,7 @@
           "Set publisher throughput quota overrides and Cloud Billing budget alerts"
         ],
         "misconfiguration": [
-          "Enable CMEK encryption on topics and subscriptions using Cloud KMS for sensitive message data",
+          "Set a customer-managed Cloud KMS key on topics that carry sensitive message data",
           "Configure push subscriptions to use HTTPS endpoints with Pub/Sub OIDC authentication",
           "Set message retention policies appropriate to use case to limit sensitive data exposure window",
           "Configure dead-letter topics for all subscriptions to capture and monitor failed message delivery"
@@ -1948,6 +2015,9 @@
         "unauthorized-access",
         "dos-attack"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
         "event-injection": "Malicious task creation via compromised service account, HTTP target payload manipulation, App Engine task queue parameter injection affecting handler logic",
         "misconfiguration": "HTTP targets without OIDC/OAuth authentication, App Engine task queues with permissive dispatch rules, missing rate limiting allowing burst task creation",
@@ -1959,7 +2029,7 @@
           "Restrict Cloud Tasks queue IAM bindings for cloudtasks.tasks.create to specific trusted service accounts only",
           "Validate Cloud Tasks OIDC tokens in HTTP target handlers to verify task origin authenticity",
           "Implement application-level payload schema validation in task handlers before processing",
-          "Use Cloud Audit Logs to monitor task creation events and alert on unexpected task sources"
+          "Log the verified OIDC caller and task name in each handler, and alert on queue SetIamPolicy and UpdateQueue Admin Activity logs"
         ],
         "misconfiguration": [
           "Configure OIDC or OAuth authentication on all HTTP target tasks to prevent unauthenticated handler access",
@@ -1991,19 +2061,24 @@
         "event-injection",
         "misconfiguration",
         "unauthorized-access",
-        "excessive-permissions"
+        "excessive-permissions",
+        "data-exfiltration"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
-        "event-injection": "Cloud Audit Log event spoofing via compromised service accounts, direct Pub/Sub event injection bypassing Eventarc filters, custom channel event manipulation",
+        "event-injection": "Forged messages published to a trigger's Pub/Sub transport topic, forged CloudEvents sent to a custom channel or message bus, compromised identities making API calls to fire audit-log triggers",
         "misconfiguration": "Triggers without proper event filtering matching unintended events, Pub/Sub channel without CMEK encryption, missing Workflow/Cloud Run authentication on destinations",
         "unauthorized-access": "Trigger IAM bindings allowing unauthorized event publishing, cross-project trigger access without proper conditions, Eventarc Advanced pipelines configured to authenticate as another service account and deliver its token to an attacker endpoint (Tenable TRA-2026-15, fixed Feb 2026)",
-        "excessive-permissions": "Eventarc service account with broad Cloud Functions/Cloud Run invocation permissions, triggers routing events to overly privileged destinations"
+        "excessive-permissions": "Eventarc service account with broad Cloud Functions/Cloud Run invocation permissions, triggers routing events to overly privileged destinations",
+        "data-exfiltration": "Eventarc Advanced enrollment copying every bus message to an attacker-controlled HTTP destination, rogue Standard trigger or transport-topic subscription siphoning event payloads"
       },
       "threatMitigations": {
         "event-injection": [
-          "Configure Eventarc triggers with precise event filters (type, source, subject) to match only intended events",
+          "Set exact trigger filters: type plus bucket for Cloud Storage events, or type, serviceName, methodName and resourceName for audit-log events",
           "Use VPC Service Controls to restrict which projects can publish events to Eventarc channels",
-          "Enable Cloud Audit Logs for Eventarc and monitor trigger invocations for unexpected event sources",
+          "Enable Eventarc Data Access audit logs and alert on CreateTrigger, UpdateTrigger and channel changes by unexpected principals",
           "Implement event payload validation in destination Cloud Run or Cloud Functions handlers before processing"
         ],
         "misconfiguration": [
@@ -2023,6 +2098,12 @@
           "Replace broad roles like roles/run.invoker with resource-level IAM bindings on specific Cloud Run services",
           "Use IAM Recommender to identify and remove unused permissions from Eventarc service accounts",
           "Audit Eventarc trigger-to-destination mappings regularly to ensure triggers route to appropriately privileged handlers"
+        ],
+        "data-exfiltration": [
+          "Limit roles/eventarc.developer to approved consumer owners, and give producers a custom role with only publish rights on the message bus",
+          "Alert on CreateEnrollment, CreatePipeline and UpdatePipeline Admin Activity logs and review new HTTP destinations",
+          "Enable Data Access audit logs for Eventarc",
+          "Keep sensitive fields out of event payloads and send a reference the consumer must be authorized to read"
         ]
       }
     },
@@ -2063,7 +2144,7 @@
           "Apply VPC Service Controls perimeters to prevent Dataflow workers from writing to Cloud Storage or BigQuery in unauthorized projects",
           "Disable public IP addresses on Dataflow workers to prevent direct egress to attacker-controlled endpoints",
           "Restrict Dataflow worker service account IAM bindings to only the specific sink resources required by the pipeline",
-          "Use Cloud Monitoring alerts on Dataflow output byte counts and destination changes to detect unauthorized data flows"
+          "Alert on dataflow.jobs.create audit log entries from unexpected principals, and on unusual job output volume in Cloud Monitoring"
         ],
         "misconfiguration": [
           "Use --usePublicIps=false flag on all Dataflow jobs to prevent workers from receiving public IP addresses",
@@ -2101,7 +2182,7 @@
         "log-tampering": [
           "Configure log buckets with locked retention policies to prevent early deletion or modification",
           "Export logs to a separate GCP project with restricted IAM to isolate log data from operational teams",
-          "Enable Cloud Audit Logs for Cloud Logging admin operations to detect log sink or bucket modifications",
+          "Alert on DeleteBucket, UpdateBucket, DeleteSink and UpdateSink entries in Admin Activity audit logs",
           "Create organization-level aggregated sinks to a central logging project"
         ],
         "misconfiguration": [
@@ -2151,10 +2232,9 @@
           "Avoid storing PII or secrets in custom metric labels; use opaque identifiers instead",
           "Restrict dashboard sharing to authorized Google groups with roles/monitoring.viewer",
           "Review shared dashboards and custom metric descriptors for sensitive label values before granting access",
-          "Use IAM Conditions to scope Cloud Monitoring access to specific metric types or resource labels"
+          "Keep sensitive metrics in separate projects and add them only to metrics scopes whose viewers need them"
         ],
         "audit-logging-bypass": [
-          "Enable Cloud Audit Logs for Cloud Monitoring API operations (monitoring.alertPolicies, monitoring.notificationChannels)",
           "Set up cross-project alerting on Cloud Monitoring admin changes so modifications are detected by an independent project",
           "Restrict roles/monitoring.admin and roles/monitoring.alertPolicyEditor to authorized security personnel only",
           "Use Cloud Monitoring alerts on audit log entries for monitoring configuration changes"
@@ -2171,6 +2251,9 @@
         "misconfiguration",
         "audit-logging-bypass"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
         "misconfiguration": "Premium tier features not enabled, Web Security Scanner not configured, Event Threat Detection disabled, container threat detection not active, BigQuery export not configured for SIEM",
         "audit-logging-bypass": "Findings muted via SetMute or a mute rule that auto-mutes future matching findings, Event/Container Threat Detection or Security Health Analytics modules disabled, notification configs or continuous exports deleted"
@@ -2178,9 +2261,9 @@
       "threatMitigations": {
         "misconfiguration": [
           "Enable Security Command Center Premium tier for Event Threat Detection, Container Threat Detection, and VM Threat Detection",
-          "Configure Web Security Scanner to run automated scans against all externally-facing App Engine, Cloud Run, and GKE applications",
+          "Enable Web Security Scanner for public App Engine, Compute Engine and GKE applications, and scan Cloud Run services with another DAST tool",
           "Set up continuous export of SCC findings to BigQuery for SIEM integration and long-term retention",
-          "Enable all built-in Security Health Analytics detectors and review findings on a regular cadence"
+          "Apply Compliance Manager frameworks or enable all built-in Security Health Analytics detectors, and review findings regularly"
         ],
         "audit-logging-bypass": [
           "Restrict securitycenter.findings.setMute and securitycenter.sources.update IAM permissions to authorized security team members only",
@@ -2193,37 +2276,39 @@
     },
     {
       "id": "gcp-chronicle",
-      "name": "Chronicle",
+      "name": "Google SecOps",
       "provider": "gcp",
       "category": "monitoring",
-      "description": "Security analytics and SIEM platform",
+      "description": "Security analytics, SIEM and SOAR platform (formerly Chronicle)",
       "threatIds": [
         "misconfiguration",
         "audit-logging-bypass",
         "log-tampering",
-        "sensitive-data-exposure"
+        "sensitive-data-exposure",
+        "unauthorized-access"
       ],
       "threatContext": {
-        "misconfiguration": "Log forwarders not configured for critical sources, YARA-L detection rules not tuned, reference lists outdated allowing IOC evasion, data feeds missing for context enrichment",
+        "misconfiguration": "Critical log sources not ingested, YARA-L detection rules not tuned, outdated data tables or reference lists allowing IOC evasion, missing data feeds for context enrichment",
         "audit-logging-bypass": "Detection rules disabled, alert suppressions applied broadly, forwarder configurations modified to exclude security logs, SOAR playbook responses disabled",
-        "log-tampering": "Forwarder manipulation to drop specific log types, parser configurations altered to misparse events, normalization rules modified to hide malicious indicators",
-        "sensitive-data-exposure": "Google SecOps holds normalised UDM events, raw logs and entity graphs for the whole organisation; broad Chronicle viewer roles or API service accounts expose credentials, PII and detection coverage"
+        "log-tampering": "Collector or legacy forwarder configuration changed to drop specific log types, parser configurations altered to misparse events, normalization rules modified to hide malicious indicators",
+        "sensitive-data-exposure": "Google SecOps holds normalised UDM events, raw logs and entity graphs for the whole organisation; broad Chronicle viewer roles or API service accounts expose credentials, PII and detection coverage",
+        "unauthorized-access": "Python run in the SOAR IDE or playbooks edited to act on connected EDR, email, firewall and identity tools, server code execution through IDE flaws (e.g. CVE-2025-13428)"
       },
       "threatMitigations": {
         "misconfiguration": [
-          "Configure log forwarders for all critical GCP log sources (Cloud Audit Logs, VPC Flow Logs, Cloud Armor, SCC findings)",
+          "Enable direct ingestion for Google Cloud logs (Cloud Audit Logs, VPC Flow Logs, DNS, SCC findings) and collect other sources with Bindplane or data feeds",
           "Tune YARA-L detection rules against known attack patterns and review false positive rates monthly",
-          "Maintain up-to-date reference lists for IOC feeds, IP allowlists, and threat intelligence sources",
+          "Maintain up-to-date data tables for IOCs, IP allowlists and threat intelligence, and move rules off legacy reference lists",
           "Enable data feeds from Cloud DNS, Identity Platform, and third-party sources for enriched detection context"
         ],
         "audit-logging-bypass": [
           "Restrict Chronicle admin permissions (detection rule management, forwarder configuration) to authorized SOC analysts only",
           "Monitor Chronicle audit logs for detection rule disablement, alert suppression, and forwarder configuration changes",
-          "Configure redundant log forwarders to ensure log delivery even if one forwarder path is compromised",
+          "Run critical log collection through load-balanced Bindplane gateway collectors",
           "Set up out-of-band alerting on Chronicle SOAR playbook disablement or critical rule deactivation"
         ],
         "log-tampering": [
-          "Deploy Chronicle forwarders as hardened, read-only appliances with restricted administrative access",
+          "Run Bindplane collectors on hardened hosts with restricted admin access, and use them to replace SecOps forwarders",
           "Use version control for parser configurations and YARA-L rules with change review and approval workflows",
           "Monitor forwarder health metrics and alert on unexpected drops in log ingestion volume per source",
           "Validate parser output against known-good event samples to detect normalization rule tampering"
@@ -2231,6 +2316,12 @@
         "sensitive-data-exposure": [
           "Restrict roles/chronicle.viewer and editor and SecOps API service accounts to SOC staff and automation that needs them",
           "Use Google SecOps data RBAC scopes to limit which log types and namespaces each analyst group can search"
+        ],
+        "unauthorized-access": [
+          "Restrict SOAR IDE, integration and playbook editing permissions to a few named engineers",
+          "Require phishing-resistant MFA at the identity provider used for SecOps sign-in",
+          "Give each response integration a dedicated account with only the actions its playbooks need",
+          "Review SOAR Python and playbook execution logs in Cloud Logging and alert on unexpected runs"
         ]
       }
     },
@@ -2293,7 +2384,7 @@
           "Run Batch job containers with non-root users and drop unnecessary Linux capabilities"
         ],
         "dos-attack": [
-          "Set Batch quota limits at the project level to cap the maximum number of concurrent jobs and VMs",
+          "Set parallelism and maxRunDuration in every Batch job definition",
           "Configure Cloud Monitoring alerts on Batch resource usage metrics to detect runaway job submissions",
           "Use budget alerts in Cloud Billing to detect and respond to cost spikes from excessive Batch usage",
           "Cap the Compute Engine CPU, GPU and instance quotas in the regions Batch uses"
@@ -2313,7 +2404,7 @@
           "Gate Batch job image references in CI/CD by verifying signatures and attestations (e.g. Artifact Registry with Cosign or Binary Authorization attestations) before submission",
           "Use Artifact Analysis to scan Batch job container images for vulnerabilities before execution",
           "Pin container image references to specific digests rather than mutable tags",
-          "Restrict Batch job image sources to approved Artifact Registry repositories via Organization Policy"
+          "Pull Batch images only from approved Artifact Registry repositories, and run VMs without external IPs or Cloud NAT"
         ],
         "lateral-movement": [
           "Configure restrictive VPC firewall rules for Batch job subnets to limit internal network access",
@@ -2331,10 +2422,10 @@
     },
     {
       "id": "gcp-dataplex",
-      "name": "Dataplex",
+      "name": "Knowledge Catalog",
       "provider": "gcp",
       "category": "monitoring",
-      "description": "Intelligent data fabric for unified data management and governance",
+      "description": "Metadata catalog, data quality and governance service (formerly Dataplex)",
       "threatIds": [
         "data-classification-evasion",
         "misconfiguration",
@@ -2342,8 +2433,11 @@
         "unauthorized-access",
         "excessive-permissions"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
-        "data-classification-evasion": "Data encoding to evade data profiling, file format manipulation bypassing auto-discovery, asset exclusions hiding sensitive data lakes, tag templates modified to misclassify data",
+        "data-classification-evasion": "Data encoding to evade data profiling, file format manipulation bypassing auto-discovery, exclusion filters hiding sensitive data from scans, aspects or aspect types modified to misclassify data",
         "misconfiguration": "Data quality rules not enforced, auto-discovery disabled for sensitive zones, missing data lineage tracking, lake/zone IAM not properly segmented",
         "sensitive-data-exposure": "Data profile results revealing sensitive patterns, discovery job outputs accessible to unauthorized users, metadata catalog exposing data schemas",
         "unauthorized-access": "Lake-level IAM granting access to all zones, asset-level permissions too broad, discovery service account with excessive BigQuery/GCS access",
@@ -2353,18 +2447,18 @@
         "data-classification-evasion": [
           "Review Sensitive Data Protection profiling errors and files reported as unsupported or not scanned, and treat those assets as unclassified",
           "Complement Dataplex data profiling with Cloud DLP inspection jobs for deeper PII and sensitive data detection",
-          "Monitor tag template modifications via Cloud Audit Logs to detect unauthorized data reclassification",
-          "Run Dataplex data quality rules that validate data classification labels match actual data content profiles"
+          "Alert on CreateAspectType, UpdateAspectType and UpdateEntry entries in Admin Activity audit logs",
+          "Compare Sensitive Data Protection profile aspects with the classification stewards assigned, and investigate mismatches"
         ],
         "misconfiguration": [
           "Enable Dataplex auto-discovery for all lakes and zones to maintain continuous visibility into data assets",
-          "Configure data quality rules with enforcement actions to prevent non-compliant data from being published",
+          "Run auto data quality scans as a pipeline step and stop publication when a scan fails; alert on failures in Cloud Logging",
           "Use Terraform or Infrastructure Manager to manage Dataplex lake, zone, and asset configurations with version control",
           "Segment Dataplex lakes and zones by data sensitivity level with separate IAM policies per zone"
         ],
         "sensitive-data-exposure": [
-          "Restrict access to Dataplex data profile results and discovery outputs with fine-grained IAM roles (roles/dataplex.viewer)",
-          "Configure Cloud DLP inspection templates in Dataplex to automatically identify and flag sensitive data patterns",
+          "Grant roles/dataplex.dataScanDataViewer only to users who need profile and data quality results, and roles/dataplex.dataScanViewer to others",
+          "Enable Sensitive Data Protection discovery and send its profiles to the catalog as aspects",
           "Use column-level security in BigQuery for assets managed by Dataplex to control access to sensitive fields",
           "Restrict access to the Dataplex metadata catalog with IAM policies that limit schema visibility by role"
         ],
@@ -2378,7 +2472,7 @@
           "Avoid granting roles/dataplex.admin broadly; use fine-grained roles like roles/dataplex.viewer and roles/dataplex.editor per lake",
           "Create separate service accounts for Dataplex scanning tasks scoped to specific lakes and zones",
           "Use IAM Recommender to identify and remove unused Dataplex permissions from service accounts",
-          "Apply IAM Conditions to restrict Dataplex task execution roles to specific resource types and projects"
+          "Grant task and scan roles on individual lakes, data scans or entry groups instead of at project level"
         ]
       }
     },
@@ -2423,7 +2517,9 @@
         "sensitive-data-exposure",
         "data-exfiltration",
         "misconfiguration",
-        "excessive-permissions"
+        "excessive-permissions",
+        "unpatched-vulnerabilities",
+        "unauthorized-access"
       ],
       "threatContext": {
         "etl-pipeline-manipulation": "Pipeline definition tampering via CDAP API, malicious plugin injection through custom plugins, Dataproc job script modification to redirect data flows",
@@ -2431,13 +2527,15 @@
         "sensitive-data-exposure": "PII in pipeline logs and preview data, unmasked sensitive fields during data transformation, Wrangler recipe exposing data patterns",
         "data-exfiltration": "Pipeline sink modification to external destinations, BigQuery export to attacker-controlled datasets, GCS writes to unauthorized buckets",
         "misconfiguration": "Public Data Fusion instance endpoints, missing private IP configuration, disabled audit logging, permissive namespace access controls",
-        "excessive-permissions": "Data Fusion service account with broad storage and BigQuery permissions, cross-project dataset access, ability to deploy arbitrary Dataproc clusters"
+        "excessive-permissions": "Data Fusion service account with broad storage and BigQuery permissions, cross-project dataset access, ability to deploy arbitrary Dataproc clusters",
+        "unpatched-vulnerabilities": "Code execution in AppFabric by users able to upload artifacts (CVE-2025-9571), unfixed flaws in instances past their support window",
+        "unauthorized-access": "Instances without RBAC exposing pipelines in every namespace, project-level Admin or Editor roles overriding namespace roles, public UI and CDAP REST API reached with a stolen Google identity"
       },
       "threatMitigations": {
         "etl-pipeline-manipulation": [
           "Restrict CDAP API access using IAM roles and VPC Service Controls perimeters",
           "Use version control for pipeline definitions and deploy through CI/CD with approval gates",
-          "Enable Cloud Audit Logs for Data Fusion API to track all pipeline modifications",
+          "Alert on Admin Activity audit log entries that start, schedule, delete or pull pipelines from Git outside the deployment process",
           "Restrict custom plugin uploads to reviewed and approved plugins only"
         ],
         "credential-theft": [
@@ -2469,6 +2567,18 @@
           "Restrict the Data Fusion service account from creating Dataproc clusters outside approved configurations",
           "Use IAM Recommender to identify and remove unused permissions on Data Fusion service accounts",
           "Scope BigQuery and Cloud Storage IAM bindings to specific datasets and buckets rather than project-level"
+        ],
+        "unpatched-vulnerabilities": [
+          "Upgrade instances to a supported Cloud Data Fusion version, 6.11.1 or later",
+          "Subscribe to the Cloud Data Fusion security bulletins and set an upgrade deadline by severity",
+          "Restrict artifact upload to operators and administrators with RBAC until the instance is upgraded",
+          "Update Hub and custom plugins, JDBC drivers and the Dataproc image version alongside the instance"
+        ],
+        "unauthorized-access": [
+          "Create Enterprise edition instances with RBAC enabled and grant Instance Accessor plus a namespace role to each group",
+          "Remove project-level Editor and Data Fusion Admin roles from pipeline users",
+          "Deploy private instances inside a VPC Service Controls perimeter",
+          "Place security-sensitive workloads in a separate Google Cloud project and instance"
         ]
       }
     },
@@ -2489,8 +2599,8 @@
         "sensitive-data-exposure": "LookML models exposing raw PII fields, dashboard tiles revealing sensitive aggregations, Explore queries accessing unmasked data, scheduled looks emailing sensitive reports",
         "unauthorized-access": "Content access controls too permissive, embed SSO misconfiguration allowing unauthorized dashboard access, model access not restricted by role, API credentials exposed",
         "data-exfiltration": "Download permissions allowing bulk data export, scheduled deliveries to external emails, SQL Runner queries extracting sensitive data, API access to underlying data",
-        "misconfiguration": "Database connections with elevated privileges, public embed URLs without proper authentication, Git integration exposing LookML in public repos, content validator disabled",
-        "excessive-permissions": "Admin role granted too broadly, develop permission allowing LookML modification, manage_spaces permission enabling content movement, db_connection_override exposing other databases"
+        "misconfiguration": "Database connections with elevated privileges, public embed URLs without proper authentication, Git integration exposing LookML in public repos, LookML changes deployed without testing access filters",
+        "excessive-permissions": "Admin role granted too broadly, develop permission allowing LookML changes, manage_spaces enabling content movement, use_global_connections or manage_project_connections exposing other databases"
       },
       "threatMitigations": {
         "sensitive-data-exposure": [
@@ -2509,56 +2619,58 @@
           "Restrict download permissions per Looker role to prevent bulk data export by unauthorized users",
           "Disable or restrict SQL Runner access to prevent ad-hoc query extraction of sensitive data",
           "Monitor Looker System Activity logs for large download events and scheduled deliveries to external recipients",
-          "Configure row limits on Explore queries to prevent full-table data extraction"
+          "Grant download_with_limit instead of download_without_limit, and withhold schedule_without_limit"
         ],
         "misconfiguration": [
           "Configure Looker database connections with read-only service accounts scoped to specific datasets",
           "Disable public embed URLs or restrict them to authenticated-only access",
           "Store LookML projects in private Git repositories and enforce code review for model changes",
-          "Run Looker Content Validator regularly to detect broken references and misconfigured access controls"
+          "Test access_filter and access_grant changes with a test account per user group before deploying LookML to production"
         ],
         "excessive-permissions": [
           "Use custom Looker roles instead of the built-in Admin role; grant develop permission only to LookML developers",
-          "Restrict manage_spaces permission to content administrators and scope it to specific folders",
-          "Disable db_connection_override for all non-admin roles to prevent unauthorized database access",
+          "Grant manage_spaces only to content administrators, and control who can edit each folder with Manage Access, Edit content access",
+          "Restrict manage_project_connections, manage_project_connections_restricted, manage_project_models, manage_models and use_global_connections to administrators",
           "Audit Looker role assignments regularly and remove permissions that violate least-privilege principles"
         ]
       }
     },
     {
       "id": "gcp-cloud-composer",
-      "name": "Cloud Composer",
+      "name": "Managed Service for Apache Airflow",
       "provider": "gcp",
       "category": "orchestration",
-      "description": "Managed Apache Airflow workflow orchestration",
+      "description": "Managed Apache Airflow workflow orchestration (formerly Cloud Composer)",
       "threatIds": [
         "workflow-manipulation",
         "credential-theft",
         "misconfiguration",
         "excessive-permissions",
         "unauthorized-access",
-        "sensitive-data-exposure"
+        "sensitive-data-exposure",
+        "unpatched-vulnerabilities"
       ],
       "threatContext": {
-        "workflow-manipulation": "Malicious DAG file injection in GCS bucket, task callback URL manipulation, DAG parameter tampering to alter execution flow, XCom data poisoning between tasks",
+        "workflow-manipulation": "Malicious DAG file injection in GCS bucket, DAG run configuration (dag_run.conf) tampering to alter execution flow, XCom data poisoning between tasks",
         "credential-theft": "Airflow Connections and Variables decryptable by any DAG running in the environment, service account keys pasted into Connections, environment bucket and logs exposing credentials; the Fernet key is Google-managed",
         "misconfiguration": "Public Airflow UI reachable from any IP when web server network access control is left at the default allow-all, broad roles/composer.user grants with default Op Airflow role, permissive environment bucket IAM",
         "excessive-permissions": "Composer service account with broad permissions to execute tasks across GCP services, ability to create/modify resources in other projects, BigQuery admin access",
         "unauthorized-access": "Airflow UI and API reachable from any IP by default (still IAM-authenticated), over-broad roles/composer.user grants, unauthorized DAG triggers via the Airflow REST API, task log access revealing sensitive data",
-        "sensitive-data-exposure": "Task logs in the environment bucket and Cloud Logging exposing secrets or PII, XCom values in the Airflow database, Variables visible in the UI, rendered template fields"
+        "sensitive-data-exposure": "Task logs in the environment bucket and Cloud Logging exposing secrets or PII, XCom values in the Airflow database, Variables visible in the UI, rendered template fields",
+        "unpatched-vulnerabilities": "Known Airflow and dependency flaws in environments left on old builds, vulnerable custom PyPI packages and providers"
       },
       "threatMitigations": {
         "workflow-manipulation": [
           "Restrict write access to the Composer DAGs GCS bucket to authorized CI/CD service accounts only",
           "Enable Object Versioning on the DAGs bucket to track and revert unauthorized modifications",
-          "Use Cloud Composer 2 with Airflow RBAC to restrict DAG-level access per user or group",
+          "Use Airflow UI Access Control to restrict DAG-level view, trigger and edit permissions per user or group",
           "Validate DAG files through static analysis and linting in CI/CD before syncing to the DAGs bucket"
         ],
         "credential-theft": [
           "Configure Secret Manager as the Airflow Secrets Backend instead of storing credentials in Airflow Connections",
           "Use the environment service account or impersonation_chain on Google operators instead of storing service account keys in Airflow Connections",
           "Limit DAG authorship (write access to the environment bucket) to CI/CD",
-          "Restrict access to the Composer GKE cluster and metadata database via private IP and authorized networks"
+          "Run DAGs of different trust levels in separate environments with separate service accounts and Connections"
         ],
         "misconfiguration": [
           "Restrict web server access to approved IP ranges with web server network access control",
@@ -2576,12 +2688,18 @@
           "Grant roles/composer.user only to required groups and assign least-privilege Airflow UI roles (Viewer or User) instead of Op or Admin",
           "Restrict the Airflow UI and REST API to corporate IP ranges with web server network access control",
           "Configure VPC Service Controls perimeters to restrict access to the Composer environment and its resources",
-          "Enable Cloud Audit Logs for all Composer API operations to monitor access and DAG execution events"
+          "Alert on ExecuteAirflowCommand entries in Admin Activity audit logs, and review Airflow audit logs for DAG runs triggered from the UI or REST API"
         ],
         "sensitive-data-exposure": [
           "Name sensitive Variables and Connection extras with password, secret or token keywords or mask them with mask_secret(), and keep PII out of XCom",
           "Restrict access to environment bucket logs/ and Cloud Logging task logs with IAM and log views",
           "Enable CMEK on the Composer environment for data at rest in the environment bucket and database"
+        ],
+        "unpatched-vulnerabilities": [
+          "Upgrade the environment to a supported Airflow build on a schedule, and promptly after security advisories",
+          "Subscribe to Apache Airflow security advisories and Managed Airflow release notes",
+          "Pin and scan custom PyPI packages and Airflow providers, installing them from a private Artifact Registry repository",
+          "Restrict Airflow UI and REST API access to trusted IP ranges until a fixed build is running"
         ]
       }
     },
@@ -2597,8 +2715,11 @@
         "dos-attack",
         "excessive-permissions"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
-        "unauthorized-access": "Unauthorized job creation or triggering via overly permissive IAM bindings, cross-project job invocation through service account impersonation, unauthenticated HTTP target endpoints triggered by scheduler",
+        "unauthorized-access": "Jobs created with actAs to call googleapis.com as a more privileged service account, unauthenticated HTTP targets, handlers trusting spoofable X-CloudScheduler headers",
         "misconfiguration": "HTTP targets without OIDC/OAuth authentication headers, overly frequent cron schedules overwhelming downstream services, Pub/Sub targets publishing to unintended topics, retry policies causing amplification of failed requests",
         "dos-attack": "Cron schedule abuse creating high-frequency job triggers that overwhelm target services, retry configuration amplifying request volume on failures, multiple scheduler jobs targeting the same endpoint simultaneously"
       },
@@ -2607,24 +2728,24 @@
           "Restrict cloudscheduler.jobs.create and cloudscheduler.jobs.run IAM permissions to authorized service accounts only",
           "Configure OIDC or OAuth tokens on HTTP target jobs to authenticate requests to downstream services",
           "Use dedicated service accounts per scheduler job with minimum required permissions for the target service",
-          "Enable Cloud Audit Logs for Cloud Scheduler API operations to monitor job creation and execution events"
+          "Alert on CreateJob, UpdateJob and RunJob entries in Admin Activity audit logs from unexpected principals"
         ],
         "misconfiguration": [
           "Always configure OIDC or OAuth authentication on HTTP target jobs instead of relying on unauthenticated endpoints",
           "Set appropriate retry limits and backoff configurations to prevent downstream service overload on failures",
           "Validate cron schedule expressions to ensure job frequency matches intended execution patterns",
-          "Use Pub/Sub targets with topic-level IAM policies to restrict which services can consume scheduler-triggered messages"
+          "Restrict pubsub.topics.attachSubscription on target topics and pubsub.subscriptions.consume on their subscriptions to the intended consumers"
         ],
         "dos-attack": [
           "Set maximum retry attempt limits on scheduler jobs to prevent amplification of failed executions",
           "Configure Cloud Monitoring alerts on scheduler job execution counts to detect abnormal invocation patterns",
-          "Use per-job service accounts with quota restrictions on downstream services to limit blast radius",
+          "Set maximum instances on Cloud Run and Cloud Run functions targets",
           "Implement rate limiting on HTTP target endpoints to protect against high-frequency scheduler triggers"
         ],
         "excessive-permissions": [
           "Create per-job service accounts with IAM roles scoped to only the target resource (specific Cloud Function, Pub/Sub topic, or HTTP endpoint)",
           "Use IAM Recommender to identify and remove unused permissions from Cloud Scheduler service accounts",
-          "Restrict service account impersonation permissions to prevent scheduler jobs from assuming overly privileged identities"
+          "Grant iam.serviceAccounts.actAs on job service accounts only to approved job creators"
         ]
       }
     },
@@ -2641,17 +2762,20 @@
         "unauthorized-access",
         "excessive-permissions"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
-        "sensitive-data-exposure": "OCR extraction of sensitive documents (IDs, financial records), face detection revealing identity information, SafeSearch analysis results exposing content classification, image content logged to Cloud Logging",
+        "sensitive-data-exposure": "OCR extraction of sensitive documents (IDs, financial records), face detection revealing facial attributes, batch output and source images left in broadly readable Cloud Storage buckets",
         "misconfiguration": "API key without application restrictions, Vision AI API enabled without monitoring, sensitive image data processed without data residency controls",
         "unauthorized-access": "API key exposure in client-side code, service account with unrestricted Vision AI access, missing IAM conditions for API invocation",
         "dos-attack": "Image batch processing quota exhaustion, large image submissions consuming compute resources, cost attack via high-volume API calls",
-        "excessive-permissions": "Service accounts and users with project roles that allow calling every enabled API, API keys without API restrictions usable for Vision AI and any other enabled API, including Gemini"
+        "excessive-permissions": "Service accounts and users with project roles that allow calling every enabled API, API keys without API restrictions usable for Vision AI and any other enabled API that accepts API keys"
       },
       "threatMitigations": {
         "sensitive-data-exposure": [
           "Use Cloud DLP API to redact PII from images before sending them to the Vision AI API for processing",
-          "Configure Cloud Logging exclusion filters to prevent Vision AI API response bodies from appearing in logs",
+          "Keep OCR text and annotations out of application logs, and delete batch output from Cloud Storage with lifecycle rules",
           "Restrict access to Vision AI output data (annotations, OCR text) with IAM policies on downstream storage",
           "Process sensitive images using Vision AI in regions that comply with data residency requirements"
         ],
@@ -2671,7 +2795,7 @@
           "Enable Vision AI only in projects that need it and grant callers serviceusage.services.use only on that project",
           "Avoid embedding API keys in client-side code; proxy Vision AI requests through a backend with IAM authentication",
           "Use VPC Service Controls to restrict Vision AI API access to authorized projects and networks",
-          "Enable Cloud Audit Logs for Vision AI API operations to track all access and usage"
+          "Alert on images.annotate entries from unexpected principals in the Vision API Admin Activity audit logs"
         ],
         "excessive-permissions": [
           "Restrict each API key to the Cloud Vision API only (API restrictions) plus application restrictions",
@@ -2693,17 +2817,20 @@
         "unauthorized-access",
         "excessive-permissions"
       ],
+      "connectionSecurity": {
+        "enforcesEncryption": true
+      },
       "threatContext": {
-        "sensitive-data-exposure": "Transcription of confidential conversations (PII, financial data, health information), speaker diarization revealing identity patterns, audio files persisted in Cloud Storage without encryption",
+        "sensitive-data-exposure": "Transcription of confidential conversations, speaker diarization revealing identity patterns, audio and transcripts in broadly readable Cloud Storage buckets, audio retained by data logging opt-in",
         "misconfiguration": "API key without application restrictions, Speech-to-Text API enabled without monitoring, audio data processed without data residency controls",
         "unauthorized-access": "API key exposure in client-side code, service account with unrestricted Speech-to-Text access, missing IAM conditions for API invocation",
         "dos-attack": "Long audio file processing quota exhaustion, streaming recognition resource consumption, cost attack via high-volume transcription requests",
-        "excessive-permissions": "Service accounts and users with broad project roles or roles/speech.editor/admin on V2 recognizers, API keys without API restrictions usable for Speech-to-Text and any other enabled API, including Gemini"
+        "excessive-permissions": "Service accounts and users with broad project roles or roles/speech.editor/admin on V2 recognizers, API keys without API restrictions usable for Speech-to-Text and other enabled APIs"
       },
       "threatMitigations": {
         "sensitive-data-exposure": [
-          "Avoid persisting raw audio files in Cloud Storage without encryption; use CMEK for all audio data at rest",
-          "Configure Cloud Logging exclusion filters to prevent Speech-to-Text transcription results from appearing in logs",
+          "Restrict read access to Cloud Storage buckets holding source audio and transcripts, delete objects with lifecycle rules, and encrypt them with CMEK",
+          "Keep the Speech-to-Text data logging program disabled in projects that process confidential audio",
           "Use data residency controls to ensure audio processing stays within compliant regions",
           "Implement application-level redaction of PII (names, account numbers) from transcription output before storage"
         ],

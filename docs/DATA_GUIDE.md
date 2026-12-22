@@ -155,13 +155,13 @@ The `threatContext` field records technology-specific examples of how a threat m
 - The `threatContext` object maps threat IDs to technology-specific example strings
 - Every key must be a threat ID already listed in the technology's `threatIds`
 - Context supplements the threat's own `description`; it never replaces it
-- Each value must be under 500 characters (`npm run validate` fails otherwise)
+- New or reworded values must be at most 200 characters. `npm run validate` only fails at 500, because many older entries are longer; those can stay until they need changing for another reason
 - The field is optional and sparse. Most threats on a technology will have no entry
 
 **Best Practices:**
 
 1. **Be Specific**: Reference actual tools, techniques, or attack paths (e.g., "Mimikatz", "IMDS", "Pass-the-hash")
-2. **Be Concise**: Keep examples brief but informative. 1-2 sentences, around 200 characters. Look at existing entries and match the same style
+2. **Be Concise**: Keep examples brief but informative. 1-2 sentences, at most 200 characters. Describe the attack, not how the product works or how to defend it
 3. **Be Relevant**: Only add context for threats where the technology has unique attack vectors
 4. **Use Technical Terms**: Security practitioners will understand technical terminology
 5. **Include Multiple Examples**: List several techniques separated by commas
@@ -231,7 +231,11 @@ The `threatMitigations` field defines technology-specific mitigating controls fo
 
 1. **Be Technology-Specific**: Reference actual service features (e.g., "Enable S3 Block Public Access", "Enforce IMDSv2")
 2. **Be Actionable**: Start with a verb (Enable, Enforce, Configure, Restrict, Use)
-3. **Be Concise**: State what needs to be done to address an issue, and no more. Don't include product facts, application settings, or default behaviours
+3. **Be Concise**: State what needs to be done to address an issue, and no more. Don't include product facts, default behaviours, rationale, or explanations of application settings. Naming the setting, permission or value to change is part of the action and is fine
+   - Good: "Restrict cloudbuild.builds.create to authorized CI/CD service accounts and administrators"
+   - Bad: "Restrict cloudbuild.builds.create, which also allows running triggers, to authorized CI/CD service accounts" (product fact)
+   - Bad: "Enable user activity logging, which is off by default" (default behaviour)
+   - Bad: "Set ingress to internal so attackers cannot reach the default URL" (rationale)
 4. **Reference Provider Tools**: Mention tools like AWS Config, CloudTrail, GuardDuty, GCP Organization Policies
 5. **Include 2-4 Mitigations**: Enough to be comprehensive without overwhelming
 6. **Order by Impact**: List the most effective mitigations first
@@ -450,7 +454,7 @@ A pathway mitigation records that a protective technology, sitting upstream of a
 |------|-------------------|------------------------|
 | `ddos-protection` | `dos-attack`, `connection-dos` | `saas-cloudflare`, `gcp-cloud-armor`, `aws-cloudfront`, `gcp-cloud-cdn`, `azure-front-door`, `aws-elb`, `gcp-cloud-load-balancing` |
 | `waf-protection` | `injection-attack`, `sql-injection`, `nosql-injection` | `aws-waf`, `azure-waf`, `gcp-cloud-armor`, `saas-cloudflare` |
-| `rate-limiting` | `dos-attack`, `connection-dos`, `broken-authentication` | `aws-api-gateway`, `gcp-apigee`, `azure-api-management`, `gcp-cloud-endpoints`, `self-kong`, `aws-waf`, `azure-waf` |
+| `rate-limiting` | `dos-attack`, `connection-dos`, `broken-authentication` | `aws-api-gateway`, `gcp-apigee`, `azure-api-management`, `gcp-cloud-endpoints`, `self-kong`, `aws-waf`, `azure-waf`, `gcp-cloud-armor` |
 | `network-firewall` | `lateral-movement`, `unauthorized-access` | `aws-network-firewall`, `azure-firewall`, `self-pfsense`, `self-opnsense` |
 
 Mitigations live in `data/mitigations/pathway-mitigations.json`.
@@ -579,10 +583,12 @@ Before committing changes, verify:
 - [ ] `connectionSecurity.enforcesEncryption` is set only where the service itself terminates or mandates TLS on every connection through it and a customer cannot configure a plaintext listener, route or origin; CDNs and load balancers that allow HTTP (e.g. CloudFront, ELB, Front Door) do not qualify, nor do pass-through inspection or private circuits that are unencrypted by default
 - [ ] `threatContext` keys match valid threat IDs in the technology's `threatIds` array
 - [ ] `threatContext` values are specific, actionable examples (not generic descriptions)
-- [ ] `threatContext` values are under 500 characters
+- [ ] New or reworded `threatContext` values are at most 200 characters
 - [ ] `threatMitigations` keys match valid threat IDs in the technology's `threatIds` array
 - [ ] `threatMitigations` values are arrays of specific, actionable mitigation strings
 - [ ] Each `threatMitigations` string is under 200 characters
+- [ ] New or reworded `threatMitigations` strings start with a verb and contain no product facts, default behaviours or rationale
+- [ ] Each new or changed `threatMitigations` list has 2-4 entries
 - [ ] `threatMitigations` reference technology-specific tools, configurations, or features
 
 #### Threats
